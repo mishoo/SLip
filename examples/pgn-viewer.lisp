@@ -337,7 +337,7 @@
                (variant
                 ;; if we're inside an alternate variant, bulldoze
                 ;; the rest of it.
-                (dom:remove-after (dom:closest curr "span"))
+                (dom:remove-after (dom:closest curr "label"))
                 (dom:remove-after (dom:closest curr "._move"))
                 (cond
                   ((q:move-white? move)
@@ -352,14 +352,14 @@
                    (let* ((html (with-output-to-string (out)
                                   (move-html out move san fen-before current-fen)))
                           (el (dom:from-html html)))
-                     (dom:insert-after (dom:closest curr "span") el)
+                     (dom:insert-after (dom:closest curr "label") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))))
                (t
                 (let* ((html (with-output-to-string (out)
                                (write-string "<div class='variant _variant'>" out)
                                (write-string "<div class='move _move'>" out)
                                (unless (q:move-white? move)
-                                 (write-string "<span class='white'>..</span>" out))
+                                 (write-string "<label class='white'>..</label>" out))
                                (move-html out move san fen-before current-fen)
                                (write-string "</div>" out)
                                (write-string "</div>" out)))
@@ -701,15 +701,13 @@
 
 (defun move-html (output move san fen-before fen-after)
   (format output
-          "<span class='~A'>~
-             <label>~
+          "<label class='~A'>~
                <input name='move' type='radio' data-fen-before='~A' data-fen-after='~A' data-move='~A' />~
                ~A~
-             </label>~
-           </span>"
+           </label>"
           (if (q:move-white? move) "white" "black")
           fen-before fen-after move
-          (replace-regexp #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g san "<span>$&</span>")))
+          (replace-regexp #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g san "<span class='piece' data-piece='$&'></span>")))
 
 (defun %moves-html (moves out &key (index 0))
   (let ((last-move nil)
@@ -742,7 +740,7 @@
                 (unless has-wrapper
                   (wrap)
                   (index index)
-                  (write-string "<span class='white'>..</span>" out))
+                  (write-string "<label class='white'>..</label>" out))
                 (move-html out move san fen-before fen-after)
                 (unwrap)))))
           ((eq :variant (car m))

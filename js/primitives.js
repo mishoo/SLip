@@ -1496,8 +1496,7 @@ defp("%pad-string", false, function(m, nargs){
     var left = nargs >= 4 ? m.pop() : false;
     var chr = nargs >= 3 ? as_string(m.pop()) : " ";
     var width = m.pop();
-    var str = m.pop();
-    checktype(str, LispString);
+    var str = as_string(m.pop());
     checktype(width, LispNumber);
     checktype(inc, LispNumber);
     checktype(min, LispNumber);

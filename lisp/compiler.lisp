@@ -537,28 +537,27 @@
            (let ((str (read-symbol-name)))
              (when (zerop (length str))
                (croak (strcat "Bad character (or reader bug) in read-symbol: " (peek))))
-             (aif (and (regexp-test #/^[+-]?[0-9]*\.?[0-9]*$/ str)
-                       (parse-number str))
-                  it
-                  (aif (regexp-exec #/^(.*?)(::?)(.*)$/ str)
-                       (let ((pak (elt it 1))
-                             (sym (elt it 3))
-                             (internal (string= (elt it 2) "::")))
-                         (when (zerop (length sym))
-                           (croak (strcat "Bad symbol name in " str)))
-                         (cond
-                           ((zerop (length pak))
-                            ;; KEYWORD
-                            (setq sym (intern sym +keyword-package+))
-                            (export sym +keyword-package+)
-                            sym)
-                           (t
-                            (setq pak (find-package pak))
-                            (if internal
-                                (intern sym pak)
-                                (or (%find-exported-symbol sym pak)
-                                    (croak (strcat "Symbol " sym " not accessible in package " pak)))))))
-                       (intern str *package*)))))
+             (or (and (regexp-test #/^[+-]?[0-9]*\.?[0-9]*$/ str)
+                      (parse-number str))
+                 (aif (regexp-exec #/^(.*?)(::?)(.*)$/ str)
+                      (let ((pak (elt it 1))
+                            (sym (elt it 3))
+                            (internal (string= (elt it 2) "::")))
+                        (when (zerop (length sym))
+                          (croak (strcat "Bad symbol name in " str)))
+                        (cond
+                          ((zerop (length pak))
+                           ;; KEYWORD
+                           (setq sym (intern sym +keyword-package+))
+                           (export sym +keyword-package+)
+                           sym)
+                          (t
+                           (setq pak (find-package pak))
+                           (if internal
+                               (intern sym pak)
+                               (or (%find-exported-symbol sym pak)
+                                   (croak (strcat "Symbol " sym " not accessible in package " pak)))))))
+                      (intern str *package*)))))
 
          (read-char ()
            (let ((name (strcat (next)
@@ -768,9 +767,7 @@
         (allow-other-keys nil))
     (labels
         ((symp (x)
-           (and x (symbolp x)
-                (not (eq x t))
-                (not (lambda-keyword-p x))))
+           (and x (not (eq x t)) (symbolp x)))
 
          (add (name)
            (unless (symp name)
@@ -794,7 +791,6 @@
                  (rec (cdr args))
                  (push (add (car args)) required))))
              ((symp args)
-              (assert (not rest) "&rest already given")
               (setq rest (add args)))
              (t
               (error/wp "Bad lambda list"))))
@@ -1383,7 +1379,7 @@
 
 (defun identity (x) x)
 
-(define-compiler-macro identity (x) x)
+(define-compiler-macro identity (x) `(prog1 ,x))
 
 (defun complement (f)
   (lambda args
@@ -1399,14 +1395,24 @@
     value))
 
 (define-compiler-macro constantly (value)
-  `(lambda $_
-     (declare (ignore $_))
-     ,value))
+  (cond
+    ((or (safe-atom-p value)
+         (and (consp value)
+              (eq 'quote (car value))))
+     `(lambda $_
+        (declare (ignore $_))
+        ,value))
+    (t
+     (let ((v (gensym)))
+       `(let ((,v ,value))
+          (lambda $_
+            (declare (ignore $_))
+            ,v))))))
 
 (define-compiler-macro zerop (value)
   (cond
     ((eq value 0) t)
-    (t `(= 0 ,value))))
+    (t `(= ,value 0))))
 
 (flet ((eq-cm (form a b)
          (cond

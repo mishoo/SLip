@@ -47,6 +47,8 @@
              (%stream-put ,_stream (%:%dump ,object))))
        (%stream-put ,_stream ">"))))
 
+;;; This will be redefined as a generic function in closette.lisp, with
+;;; methods for various object types added in printer.lisp.
 (defun print-object (obj stream)
   (%stream-put stream (%dump obj)))
 
@@ -176,8 +178,7 @@
 
          (read-number ()
            (labels ((read-it ()
-                      (or (parse-integer (read-while #'digitp))
-                          (croak "Expecting an integer"))))
+                      (parse-integer (read-while #'digitp))))
              (case (peek)
                (#\-
                 (next)
@@ -193,13 +194,13 @@
                  (colmod? nil)
                  (atmod? nil))
              (tagbody
-              t0 (case (upcase (peek))
+              t0 (case (peek)
                    ((#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\+ #\-)
                     (push (read-number) ret))
                    (#\'
                     (next)
                     (push (next) ret))
-                   (#\V
+                   ((#\V #\v)
                     (next)
                     (push 'fetch ret))
                    (#\#
@@ -300,36 +301,39 @@
 
 ;; integers (missing roman/english output)
 (defun %print-integer (output colmod? atmod?
-                              base mincol padchar commachar comma-interval args)
-  (let* ((number (pop args))
-         (x (floor number))
+                              base mincol padchar commachar comma-interval number)
+  (let* ((x (floor number))
          (s (if (and atmod? (plusp x))
-                (strcat #\+ (number-string x))
+                (strcat #\+ (number-string x base))
                 (number-string x base))))
     (when colmod?
       (setf s (%add-commas s commachar comma-interval)))
-    (%stream-put output (%pad-string (upcase s) mincol padchar t))
-    args))
+    (%stream-put output (%pad-string (upcase s) mincol padchar t))))
 
 (def-format #\D ((mincol 0) (padchar #\Space) (commachar #\,) (comma-interval 3))
   (%print-integer output colmod? atmod?
-                  10 mincol padchar commachar comma-interval args))
+                  10 mincol padchar commachar comma-interval (pop args))
+  args)
 
 (def-format #\B ((mincol 0) (padchar #\Space) (commachar #\,) (comma-interval 3))
   (%print-integer output colmod? atmod?
-                  2 mincol padchar commachar comma-interval args))
+                  2 mincol padchar commachar comma-interval (pop args))
+  args)
 
 (def-format #\O ((mincol 0) (padchar #\Space) (commachar #\,) (comma-interval 3))
   (%print-integer output colmod? atmod?
-                  8 mincol padchar commachar comma-interval args))
+                  8 mincol padchar commachar comma-interval (pop args))
+  args)
 
 (def-format #\X ((mincol 0) (padchar #\Space) (commachar #\,) (comma-interval 3))
   (%print-integer output colmod? atmod?
-                  16 mincol padchar commachar comma-interval args))
+                  16 mincol padchar commachar comma-interval (pop args))
+  args)
 
 (def-format #\R ((base nil) (mincol 0) (padchar #\Space) (commachar #\,) (comma-interval 3))
   (%print-integer output colmod? atmod?
-                  base mincol padchar commachar comma-interval args))
+                  base mincol padchar commachar comma-interval (pop args))
+  args)
 
 ;; floating-point (incomplete)
 (def-format #\F ((mincol 0) declen scale overflowchar padchar)
@@ -687,6 +691,30 @@
        (return-from abort-format-iteration nil))
      ,args))
 
+(define-compiler-macro %print-integer
+    (&whole decline
+            output colmod? atmod?
+            base mincol padchar commachar comma-interval number)
+  `(let (($x (floor ,number)))
+     ,@(cond
+         ((and atmod? (not (eql base 10)))
+          `((setf $x
+                  (if (plusp $x)
+                      (strcat #\+ (upcase (number-string $x ,base)))
+                      (upcase (number-string $x ,base))))))
+         (atmod?
+          `((when (plusp $x)
+              (setf $x (strcat #\+ $x)))))
+         ((not (eql base 10))
+          `((setf $x (upcase (number-string $x ,base))))))
+     ,@(when colmod?
+         `((setf $x (%add-commas $x ,commachar ,comma-interval))))
+     ,@(cond
+         ((eql mincol 0)
+          `((%stream-put ,output $x)))
+         (t
+          `((%stream-put ,output (%pad-string $x ,mincol ,padchar t)))))))
+
 (defmacro define-integer-compiler-macro (char base)
   (let ((funame (intern (strcat "INTERNAL-FORMAT-" (char-code (upcase char)))))
         (radix-init (unless base
@@ -700,20 +728,31 @@
                                             (padchar #\Space)
                                             (commachar #\,)
                                             (comma-interval 3))
-       `(symbol-macrolet
+       `(let
             (,@,@radix-init
              ,@(format-arg args mincol 0)
              ,@(format-arg args padchar #\Space)
              ,@(format-arg args commachar #\,)
              ,@(format-arg args comma-interval 3))
           (%print-integer ,output ,colmod? ,atmod?
-                          ,,base ,mincol ,padchar ,commachar ,comma-interval ,args)))))
+                          ,,base ,mincol ,padchar ,commachar ,comma-interval (pop ,args))
+          ,args))))
 
 (define-integer-compiler-macro #\D 10)
 (define-integer-compiler-macro #\B 2)
 (define-integer-compiler-macro #\O 8)
 (define-integer-compiler-macro #\X 16)
 (define-integer-compiler-macro #\R nil)
+
+(define-compiler-macro %print-general
+    (&whole decline
+            output colmod? atmod? mincol colinc minpad padchar object)
+  (cond
+    ((and (eql mincol 0)
+          (eql minpad 0))
+     `(print-object ,object ,output))
+    (t
+     decline)))
 
 (define-compiler-macro internal-format-65 ;; #\A
     (output args colmod? atmod?

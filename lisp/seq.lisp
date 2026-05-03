@@ -98,7 +98,7 @@
   (cond
     ((null seq)
      (constantly +no-value+))
-    ((listp seq)
+    ((consp seq)
      (lambda ()
        (if seq (pop seq) +no-value+)))
     ((or (vectorp seq)

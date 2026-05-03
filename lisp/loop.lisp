@@ -346,7 +346,7 @@
                              (go $loop-end))))
   args)
 
-(defparser (do doing) (args)
+(defparser (doing do) (args)
   (cond
     ((and args (consp (car args)))
      (list-add *loop-body* (car args))
