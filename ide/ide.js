@@ -61,7 +61,94 @@ function webdav_save(filename, content, cont) {
     xhr.send(content);
 };
 
-class Repl_Tokenizer extends Ymacs_Lang_Lisp {
+class Lang_SLip extends Ymacs_Lang_Lisp {
+    _mode = this;
+    _html = this._tok.getLanguage("html");
+    _nest = 0;
+    OPEN_PAREN = {
+        "(" : ")",
+        "{" : "}",
+        "[" : "]",
+        "«" : "»",
+    };
+    CLOSE_PAREN = {
+        ")" : "(",
+        "}" : "{",
+        "]" : "[",
+        "»" : "«",
+    };
+
+    get passedParens() {
+        return [
+            ...super.passedParens,
+            ...this._html.passedParens,
+        ];
+    }
+
+    copy() {
+        let _super = super.copy();
+        let _html = this._html.copy();
+        let _mode = this._mode;
+        let _nest = this._nest;
+        return () => {
+            let self = _super();
+            self._html = _html();
+            self._mode = _mode;
+            self._nest = _nest;
+            return self;
+        };
+    }
+
+    readCustom() {
+        if (this._mode === this) {
+            let s = this._stream;
+            if (s.lookingAt("#❰")) {
+                this.pushInParen("#❰", "string-starter");
+                this._mode = this._html;
+                return true;
+            }
+            if (s.lookingAt("❱")) {
+                this._html.popInParen("❰", 1, "string-stopper");
+                this._mode = this._html;
+                --this._nest;
+                return true;
+            }
+            return super.readCustom();
+        }
+        return this._html.readCustom();
+    }
+
+    next() {
+        let s = this._stream;
+        if (this._mode === this._html) {
+            if (s.lookingAt("\\")) {
+                this.t("xml-cdata-starter");
+                return this._html.next();
+            }
+            if (s.lookingAt("❱")) {
+                this.popInParen("#❰", 1, "string-stopper");
+                this._mode = this;
+                return;
+            }
+            if (s.lookingAt("❰")) {
+                this._html.pushInParen("❰", "string-starter");
+                this._mode = this;
+                ++this._nest;
+                return;
+            }
+        }
+        this._mode === this ? super.next() : this._mode.next();
+    }
+
+    indentation() {
+        return this._mode === this ? super.indentation() : this._mode.indentation();
+    }
+}
+
+Ymacs_Tokenizer.define("sl_lisp", (stream, tok, options = {}) =>
+    new Lang_SLip({ stream, tok, sl_mode: true, ...options }));
+
+class Repl_Tokenizer extends Lang_SLip {
     copy() {
         let s = this._stream;
         let buffer = s.buffer;
@@ -90,7 +177,7 @@ class Repl_Tokenizer extends Ymacs_Lang_Lisp {
 }
 
 Ymacs_Tokenizer.define("sl_lisp_repl", (stream, tok, options = {}) =>
-    new Repl_Tokenizer({ stream, tok, ...options }));
+    new Repl_Tokenizer({ stream, tok, sl_mode: true, ...options }));
 
 let Ymacs_Keymap_SL = Ymacs_Keymap.define("slip", {
     "C-c C-c && C-M-x"                      : "sl_eval_sexp",
@@ -895,6 +982,7 @@ Ymacs_Buffer.setGlobal("sl_xref_history", []);
 
 Ymacs_Buffer.newMode("sl_mode", function(){
     this.cmd("lisp_mode", true);
+    this.setTokenizer(new Ymacs_Tokenizer({ type: "sl_lisp", buffer: this }));
     this.pushKeymap(Ymacs_Keymap_SL);
     var save_modeline = this.getq("modeline_custom_handler");
     this.setq("modeline_custom_handler", function(){

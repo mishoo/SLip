@@ -494,6 +494,7 @@
          (symbol-char-p (ch)
            (not (%memq ch #(#\( #\) #\[ #\] #\{ #\}
                             #\# #\; #\` #\' #\" #\|
+                            #\❰ #\❱
                             #\SPACE
                             #\NEWLINE
                             #\RETURN
@@ -596,6 +597,8 @@
                    (next)
                    (ref-get ref))
                   (otherwise (croak (strcat "Bad character after reference #" ref (peek)))))))
+             (#\❰
+              (read-string-template))
              (otherwise (croak (strcat "Unsupported sharp syntax #" (peek))))))
 
          (ref-set (ref val)
@@ -652,6 +655,72 @@
                  (progn (next)
                         (list 'qq-splice (read-token)))
                  (list 'qq-unquote (read-token)))))
+
+         (read-string-template ()
+           (skip #\❰)
+           (let ((args '()))
+             (macrolet
+                 ((add-segment ()
+                    `(let ((str (%get-output-stream-string segment)))
+                       (unless (zerop (length str))
+                         (push str args)))))
+               (let rec ((ch (peek))
+                         (segment (%make-text-memory-output-stream)))
+                 (case ch
+                   ((nil)
+                    (croak "Unterminated string template"))
+                   (#\\
+                    (next)
+                    (%stream-put segment (next))
+                    (rec (peek) segment))
+                   (#\❰
+                    (add-segment)
+                    (push (read-embedded-exp) args)
+                    (rec (peek) segment))
+                   (#\❱
+                    (next)
+                    (add-segment))
+                   (otherwise
+                    (%stream-put segment (next))
+                    (rec (peek) segment)))))
+             (if args
+                 `(%:strcat ,@(nreverse args))
+                 "")))
+
+         (read-embedded-exp ()
+           (skip #\❰)
+           (let ((exp (read-token)))
+             (skip-ws)
+             (case (peek)
+               (#\|
+                (next)
+                (read-embedded-filters exp))
+               (#\❱
+                (next)
+                exp)
+               (otherwise
+                (croak "Unterminated embedded ❰expression❱")))))
+
+         (read-embedded-filters (exp)
+           (let ((filter (read-token)))
+             (skip-ws)
+             (cond
+               ((consp filter)
+                (setq exp `(,(car filter) ,exp ,@(cdr filter))))
+               ((symbolp filter)
+                (setq exp `(,filter ,exp)))
+               (t
+                (croak "Invalid filter")))
+             (skip-ws)
+             (case (peek)
+               (#\❱
+                (next)
+                exp)
+               (#\|
+                (next)
+                (read-embedded-filters exp))
+               (otherwise
+                (read-embedded-filters exp)))))
 
          (read-list ()
            (let* ((ret (list nil))

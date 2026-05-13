@@ -23,7 +23,7 @@
                   (q:parse-pgn pgn :ext-moves t))))
 
 (defmethod display-game ((pgn cons))
-  (%display-game pgn))
+  (time (%display-game pgn)))
 
 (defun %display-game (pgn)
   (let* ((dlg (dom:make-dialog 850 550
@@ -373,12 +373,12 @@
            (let* ((index (parse-integer (dom:dataset piece :index)))
                   (g (q:reset-from-fen (q:make-game) current-fen))
                   (all-moves (q:game-compute-moves g))
-                  (moves (remove index all-moves :test-not #'eql :key #'q:move-from))
+                  (moves (or (remove index all-moves :test-not #'eql :key #'q:move-from)
+                             (return-from on-piece-mousedown nil)))
                   (reversed (dom:has-class el-board "reverse"))
                   (start-x (dom:client-x event))
                   (start-y (dom:client-y event))
                   (target-field nil))
-             (unless moves (return-from on-piece-mousedown nil))
              (dom:prevent-default event)
              (dom:stop-immediate-propagation event)
              (dom:add-class piece "dragging")
