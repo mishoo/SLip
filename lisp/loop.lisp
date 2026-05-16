@@ -1,7 +1,14 @@
-;; An implementation for the LOOP macro.
-;;
-;; (c) Mihai Bazon <mihai.bazon@gmail.com> 2025
-;; License: MIT
+;;;; An implementation for the LOOP macro.
+;;;;
+;;;; (c) Mihai Bazon <mihai.bazon@gmail.com> 2025
+;;;; License: MIT
+;;;;
+;;;; Minus eventual bugs, it lacks type declarations and parallel bindings
+;;;; (WITH/AND, FOR/AND).
+;;;;
+;;;; Extensions:
+;;;;   - FIND(ING) x MINIMIZING/MAXIMIZING form
+;;;;   - STRCAT x (like COLLECT but produces a string)
 
 (in-package :sl)
 
@@ -11,7 +18,8 @@
           upfrom downfrom being each the of using hash-key hash-keys hash-value
           hash-values present-symbol present-symbols symbol symbols external-symbol
           external-symbols while until initially always never thereis to downto upto
-          find maximizes minimizes that which below above))
+          find maximizes minimizes that which below above strcat
+          value loop-finish))
 
 (defpackage :sl-loop
   (:use :sl)
@@ -26,6 +34,7 @@
 (defparameter *loop-start* nil)
 (defparameter *loop-iterate* nil)
 (defparameter *loop-finish* nil)
+(defparameter *loop-return* nil)
 
 (defparameter @loop-body nil)
 (defparameter @loop-variables nil)
@@ -390,10 +399,16 @@
       (t
        args))))
 
-(defmacro maybe-into (name)
-  `(if (iskw (car args) 'into)
-       (progn (pop args) (pop args))
-       (gensym ,name)))
+(defmacro maybe-into (name &optional init)
+  (let ((tmp (gensym)))
+    `(let ((,tmp (cond
+                   ((iskw (car args) 'into)
+                    (progn (pop args) (pop args)))
+                   (t
+                    (setf *loop-return* ,name)))))
+       (unless (loop-variable-defined ,tmp)
+         (list-add *loop-variables* (list ,tmp ,init)))
+       ,tmp)))
 
 (defun make-list-collect-vars (args)
   (let ((name (if (iskw (car args) 'into)
@@ -404,7 +419,7 @@
          (list args name (cdr it))
          (let ((tail (gensym (%:strcat name "-TAIL"))))
            (when (eq name '$collect)
-             (list-add *loop-finish* '$collect))
+             (setf *loop-return* '$collect))
            (setf *loop-collect* (cons (cons name tail)
                                       *loop-collect*))
            (list args name tail)))))
@@ -437,38 +452,35 @@
 
 (defparser (sum summing) (args)
   (let ((form (pop args))
-        (name (maybe-into "sum")))
-    (list-add *loop-variables* `(,name 0))
-    (list-add *loop-body* `(setf ,name (+ ,name ,form)))
-    (unless (symbol-package name)
-      (list-add *loop-finish* name)))
+        (name (maybe-into '$sum 0)))
+    (list-add *loop-body* `(setf ,name (+ ,name ,form))))
   args)
 
 (defparser (count counting) (args)
   (let ((form (pop args))
-        (name (maybe-into "count")))
-    (list-add *loop-variables* `(,name 0))
-    (list-add *loop-body* `(when ,form (incf ,name)))
-    (unless (symbol-package name)
-      (list-add *loop-finish* name)))
+        (name (maybe-into '$count 0)))
+    (list-add *loop-body* `(when ,form (incf ,name))))
+  args)
+
+(defparser strcat (args)
+  (let ((form (pop args))
+        (name (maybe-into '$strcat "")))
+    (list-add *loop-body* `(setf ,name (%:strcat ,name ,form))))
   args)
 
 (defun extremizing (name op args)
   (let ((form (pop args))
-        (name (maybe-into name)))
-    (list-add *loop-variables* name)
+        (name (maybe-into name nil)))
     (list-add *loop-body* `(setf ,name (if ,name
                                            (,op ,name ,form)
-                                           ,form)))
-    (unless (symbol-package name)
-      (list-add *loop-finish* name)))
+                                           ,form))))
   args)
 
 (defparser (maximize maximizing) (args)
-  (extremizing "max" 'max args))
+  (extremizing '$max 'max args))
 
 (defparser (minimize minimizing) (args)
-  (extremizing "min" 'min args))
+  (extremizing '$min 'min args))
 
 (defun maybe-more-clauses (args)
   (setf args (parse-clause args))
@@ -495,14 +507,11 @@
       (list-add *loop-body* form)))
   args)
 
-(defparser when (args)
+(defparser (if when) (args)
   (parse-conditional args nil))
 
 (defparser unless (args)
   (parse-conditional args t))
-
-(defparser if (args)
-  (parse-conditional args nil))
 
 (defparser while (args)
   (let ((condition (pop args)))
@@ -520,14 +529,14 @@
   (let ((form `(unless ,(pop args)
                  (return-from ,*loop-block-name* nil))))
     (list-add *loop-body* form))
-  (list-add *loop-finish* t)
+  (setf *loop-return* t)
   args)
 
 (defparser never (args)
   (let ((form `(when ,(pop args)
                  (return-from ,*loop-block-name* nil))))
     (list-add *loop-body* form))
-  (list-add *loop-finish* t)
+  (setf *loop-return* t)
   args)
 
 (defparser thereis (args)
@@ -542,8 +551,8 @@
 ;;   (loop for el in '(1 2 7 4) find el minimizing (/ 1 el))
 ;;
 ;;   (loop for el in '(1 2 7 4)
-;;         find the el which minimizes (/ 1 el) into (best-el best-val)
-;;         finally (return (list best-el best-val)))
+;;                  find the el which minimizes (/ 22 el) into best-el using (value best-val)
+;;                  finally (return (list best-el best-val)))
 ;;
 ;; Let's just do it, it's simple:
 (defparser find (args)
@@ -559,19 +568,23 @@
       ((maximizing maximizes) (setf op '>))
       (t (error "Unsupported kind of FIND in LOOP: ~A" kind)))
     (setf form (pop args)
-          name (maybe-into "find-val"))
-    (let ((best (if (consp name)
-                    (prog1 (cadr name)
-                      (setf name (car name)))
-                    (gensym "best"))))
+          name (maybe-into '$find-val))
+    (let ((best (cond
+                  ((iskw (car args) 'using)
+                   (pop args)
+                   (let ((x (pop args)))
+                     (assert (and (consp x)
+                                  (eq 'value (car x)))
+                             "Expected (VALUE best-val)")
+                     (cadr x)))
+                  (t
+                   (gensym "best")))))
       (list-nconc *loop-variables* (list best name))
       (list-add *loop-body* `(let (($val ,form))
                                (when (or (not ,best)
                                          (,op $val ,best))
                                  (setf ,best $val
-                                       ,name ,el)))))
-    (unless (symbol-package name)
-      (list-add *loop-finish* name)))
+                                       ,name ,el))))))
   args)
 
 (defun expand-loop (args)
@@ -580,6 +593,7 @@
         (@loop-start (cons nil nil))
         (@loop-iterate (cons nil nil))
         (@loop-finish (cons nil nil))
+        (*loop-return* nil)
         (*loop-block-name* nil)
         (*loop-collect* nil))
     (let ((*loop-body* @loop-body)
@@ -595,14 +609,18 @@
          (with-collectors (,@(mapcar (lambda (cell)
                                        (list (car cell) (car cell) (cdr cell)))
                                      *loop-collect*))
-           (tagbody
-            ,@(cdr @loop-start)
-            $loop-next
-            ,@(cdr @loop-body)
-            ,@(cdr @loop-iterate)
-              (go $loop-next)
-            $loop-end)
-           ,@(cdr @loop-finish))))))
+           (macrolet ((loop-finish ()
+                        `(go $loop-end)))
+             ,@(cdr @loop-start)
+             (tagbody
+              $loop-next
+              ,@(cdr @loop-body)
+              ,@(cdr @loop-iterate)
+                (go $loop-next)
+              $loop-end))
+           ,@(cdr @loop-finish)
+           ,@(when *loop-return*
+               `(,*loop-return*)))))))
 
 (defmacro loop (&body args)
   (if (symbolp (car args))

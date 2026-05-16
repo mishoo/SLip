@@ -119,11 +119,18 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
     }
 
     next() {
-        let s = this._stream;
+        let s = this._stream, m;
         if (this._mode === this._html) {
             if (s.lookingAt("\\")) {
                 this.t("xml-cdata-starter");
-                return this._html.next();
+                if ((m = s.lookingAt(this.WHITESPACE))) {
+                    s.col += m[0].length;
+                } else if ((m = s.lookingAt(/^[n]/))) {
+                    this.t("xml-cdata-starter", m[0].length);
+                } else {
+                    return this._html.next();
+                }
+                return;
             }
             if (s.lookingAt("❱")) {
                 this.popInParen("#❰", 1, "string-stopper");

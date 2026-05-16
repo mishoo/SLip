@@ -217,7 +217,9 @@
 (defparameter *sealed-packages* (make-weak-hash))
 
 (defun check-not-locked (symbol)
-  (when *sealed-packages*
+  (when (and *sealed-packages*
+             (or (symbol-function symbol)
+                 (%macro symbol)))
     (let ((pak (symbol-package symbol)))
       (when (and (not (eq pak *package*))
                  (gethash pak *sealed-packages*))
@@ -671,7 +673,15 @@
                     (croak "Unterminated string template"))
                    (#\\
                     (next)
-                    (%stream-put segment (next))
+                    (cond
+                      ((%:whitespacep (peek))
+                       (skip-ws))
+                      ((eq #\n (peek))
+                       (next)
+                       (%stream-put segment #\Newline))
+                      ;;; XXX: perhaps add more escape characters?
+                      (t
+                       (%stream-put segment (next))))
                     (rec (peek) segment))
                    (#\❰
                     (add-segment)
@@ -679,13 +689,13 @@
                     (rec (peek) segment))
                    (#\❱
                     (next)
-                    (add-segment))
+                    (add-segment)
+                    (if args
+                        `(%:strcat ,@(nreverse args))
+                        ""))
                    (otherwise
                     (%stream-put segment (next))
-                    (rec (peek) segment)))))
-             (if args
-                 `(%:strcat ,@(nreverse args))
-                 "")))
+                    (rec (peek) segment)))))))
 
          (read-embedded-exp ()
            (skip #\❰)
