@@ -65,9 +65,9 @@
                          (promo-piece (q:move-promoted-piece move))
                          (promo-char (q:piece-char promo-piece))
                          (el (dom:from-html
-                              (format nil "<div class='piece fade-out' ~
-                                                  data-index='~D' data-piece='~C'></div>"
-                                      to promo-char))))
+                              #❰<div class="piece fade-out" \
+                              data-index='❰to❱' \
+                              data-piece='❰promo-char❱'></div>❱)))
                     (dom:append-to el-pieces el)
                     (dom:trigger-reflow el)
                     (dom:remove-class el "fade-out")
@@ -109,7 +109,6 @@
 
          (on-animation-end (target event)
            (unless (dom:has-animations el-pieces)
-             ;; (format t "RESET: ~A~%" current-fen)
              (let ((g (q:make-game)))
                (q:reset-from-fen g current-fen)
                (setf (dom:inner-html el-pieces)
@@ -132,8 +131,7 @@
              (dom:append-to
               el-pieces
               (dom:from-html
-               (format nil "<div class='piece highlight ~A' data-index='~D'></div>"
-                       classes idx)))))
+               #❰<div class="piece highlight ❰classes❱" data-index='❰idx❱'></div>❱))))
 
          (highlight-check (g)
            (when (q:attacked? g)
@@ -287,7 +285,7 @@
               (when (dom:meta-key event)
                 (ymacs:focus-editor)))
              (t
-              (let ((btn (dom:query dlg (format nil "button[data-key~~=\"~A\"]" (dom:key event)))))
+              (let ((btn (dom:query dlg #❰button[data-key~="❰event | dom:key❱"]❱)))
                 (when btn
                   (on-action btn event)
                   t)))))
@@ -541,7 +539,7 @@
         default)))
 
 (defun piece-selector (index)
-  (format nil ".piece[data-index='~D']:not(.fade-out, ._morph)" index))
+  #❰.piece[data-index="❰index❱"]:not(.fade-out, ._morph)❱)
 
 (defun morph-to-fen (el-pieces fen)
   (let* ((*unicode* nil)
@@ -572,8 +570,7 @@
          (let* ((pchar (q:piece-char piece))
                 (el (sort (dom:query-all
                            el-pieces
-                           (format nil ".piece[data-piece='~C']:not(.fade-out, ._morph)"
-                                   pchar))
+                           #❰.piece[data-piece="❰pchar❱"]:not(.fade-out, ._morph)❱)
                           #'<
                           :key (distance-to row col))))
            ;; 2.1. maybe the piece we want is somewhere..
@@ -595,9 +592,10 @@
               (dom:add-class el "_morph"))
              (t
               ;; 2.2. not found, we need to invent it.
-              (setf el (dom:from-html (format nil "<div class='piece _morph fade-out' ~
-                                                        data-index='~D' data-piece='~C'></div>"
-                                              index pchar)))
+              (setf el (dom:from-html
+                        #❰<div class="piece _morph fade-out" \
+                        data-index="❰index❱" \
+                        data-piece="❰pchar❱"></div>❱))
               (dom:append-to el-pieces el)
               (dom:trigger-reflow el)
               (dom:remove-class el "fade-out")))))))

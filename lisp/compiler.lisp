@@ -506,7 +506,7 @@
                             #\PARAGRAPH_SEPARATOR
                             #\LINE_SEPARATOR))))
 
-         (read-symbol-name ()
+         (read-symbol-name (&optional emb-exp)
            (let ((esc nil)
                  (ch nil)
                  (out (%make-text-memory-output-stream)))
@@ -523,7 +523,8 @@
                     (croak "EOF after backslash in symbol"))
                   (%stream-put out (next))
                   (rec))
-                 ((eql ch #\|)
+                 ((and (not emb-exp)
+                       (eql ch #\|))
                   (setq esc (not esc))
                   (next)
                   (rec))
@@ -536,8 +537,8 @@
                  (t
                   (%get-output-stream-string out))))))
 
-         (read-symbol ()
-           (let ((str (read-symbol-name)))
+         (read-symbol (&optional emb-exp)
+           (let ((str (read-symbol-name emb-exp)))
              (when (zerop (length str))
                (croak (strcat "Bad character (or reader bug) in read-symbol: " (peek))))
              (or (and (regexp-test #/^[+-]?[0-9]*\.?[0-9]*$/ str)
@@ -699,7 +700,7 @@
 
          (read-embedded-exp ()
            (skip #\❰)
-           (let ((exp (read-token)))
+           (let* ((exp (read-token t)))
              (skip-ws)
              (case (peek)
                (#\|
@@ -712,7 +713,7 @@
                 (croak "Unterminated embedded ❰expression❱")))))
 
          (read-embedded-filters (exp)
-           (let ((filter (read-token)))
+           (let ((filter (read-token t)))
              (skip-ws)
              (cond
                ((consp filter)
@@ -752,7 +753,7 @@
                   (setq p (%rplacd p (cons (read-token) nil)))
                   (rec))))))
 
-         (read-token ()
+         (read-token (&optional emb-exp)
            (skip-ws)
            (let ((reader (and *read-table* (gethash (peek) *read-table*))))
              (cond
@@ -772,7 +773,7 @@
                   (#\, (read-comma))
                   ((#\' #\’) (next) (read-quote))
                   ((nil) eof)
-                  (otherwise (read-symbol)))))))
+                  (otherwise (read-symbol emb-exp)))))))
 
          (read-toplevel ()
            (labels ((fwd ()
