@@ -355,13 +355,6 @@
                              (go $loop-end))))
   args)
 
-(defparser (doing do) (args)
-  (cond
-    ((and args (consp (car args)))
-     (list-add *loop-body* (car args))
-     (parser (cdr args)))
-    (t args)))
-
 (defparser return (args)
   (list-add *loop-body* `(return-from ,*loop-block-name* ,(pop args)))
   args)
@@ -370,19 +363,32 @@
   (setf *loop-block-name* (car args))
   (cdr args))
 
+(defparser (doing do) (args)
+  (assert (consp (car args)) "LOOP: expecting compound form after DO")
+  (let rec ((args args))
+    (cond
+      ((and args (consp (car args)))
+       (list-add *loop-body* (car args))
+       (rec (cdr args)))
+      (t args))))
+
 (defparser finally (args)
-  (cond
-    ((and args (consp (car args)))
-     (list-add *loop-finish* (car args))
-     (parser (cdr args)))
-    (t args)))
+  (assert (consp (car args)) "LOOP: expecting compound form after FINALLY")
+  (let rec ((args args))
+    (cond
+      ((and args (consp (car args)))
+       (list-add *loop-finish* (car args))
+       (rec (cdr args)))
+      (t args))))
 
 (defparser initially (args)
-  (cond
-    ((and args (consp (car args)))
-     (list-add *loop-start* (car args))
-     (parser (cdr args)))
-    (t args)))
+  (assert (consp (car args)) "LOOP: expecting compound form after INITIALLY")
+  (let rec ((args args))
+    (cond
+      ((and args (consp (car args)))
+       (list-add *loop-start* (car args))
+       (rec (cdr args)))
+      (t args))))
 
 (defparser with (args)
   (let ((variable (pop args))
@@ -611,8 +617,8 @@
                                      *loop-collect*))
            (macrolet ((loop-finish ()
                         `(go $loop-end)))
-             ,@(cdr @loop-start)
              (tagbody
+              ,@(cdr @loop-start)
               $loop-next
               ,@(cdr @loop-body)
               ,@(cdr @loop-iterate)
