@@ -2539,6 +2539,17 @@ defp("%catch-all-errors", true, function(m, nargs){
 
 /* -----[ DOM ]----- */
 
+defp("%html-escape", false, function(m, nargs){
+    checknargs(nargs, 1, 1);
+    let str = as_string(m.pop());
+    return str.replace(/&/g, "&amp;")
+        .replace(/\x22/g, "&quot;")
+        .replace(/\x27/g, "&#x27;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\u00A0/g, "&#xa0;");
+});
+
 defp("dom.get-element-by-id", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     var id = as_string(m.pop());

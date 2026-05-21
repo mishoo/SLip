@@ -339,28 +339,27 @@
                 (dom:remove-after (dom:closest curr "._move"))
                 (cond
                   ((q:move-white? move)
-                   (let* ((html (with-output-to-string (out)
-                                  (write-string "<div class='move _move'>" out)
-                                  (move-html out move san fen-before current-fen)
-                                  (write-string "</div>" out)))
+                   (let* ((html #❰\
+                                  <div class='move _move'>\
+                                    ❰(move-html move san fen-before current-fen)❱\
+                                  </div>❱)
                           (el (dom:from-html html)))
                      (dom:insert-after (dom:closest curr "._move") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))
                   (t
-                   (let* ((html (with-output-to-string (out)
-                                  (move-html out move san fen-before current-fen)))
+                   (let* ((html (move-html move san fen-before current-fen))
                           (el (dom:from-html html)))
                      (dom:insert-after (dom:closest curr "label") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))))
                (t
-                (let* ((html (with-output-to-string (out)
-                               (write-string "<div class='variant _variant'>" out)
-                               (write-string "<div class='move _move'>" out)
-                               (unless (q:move-white? move)
-                                 (write-string "<label class='white'>..</label>" out))
-                               (move-html out move san fen-before current-fen)
-                               (write-string "</div>" out)
-                               (write-string "</div>" out)))
+                (let* ((html #❰\
+                               <div class='variant _variant'>\
+                                 <div class='move _move'>\
+                                   ❰(unless (q:move-white? move)
+                                      #❰<label class='white'>..</label>❱)❱\
+                                   ❰(move-html move san fen-before current-fen)❱\
+                                 </div>\
+                               </div>❱)
                        (el (dom:from-html html)))
                   (if curr
                       (dom:insert-after (dom:closest curr "._move") el)
@@ -618,30 +617,30 @@
                         (get-header pgn "BlackElo" "?")
                         (get-header pgn "BlackRatingDiff" "")
                         (get-header pgn "Result" "*")))
-         (html (format nil "
-<div class='layout'>
-  <div class='cont-board'>
-    <div class='board _board'>
-      <div class='_pieces'></div>
-    </div>
-  </div>
-  <div class='cont-ctrl'>
-    <button data-action='reverse' data-key='ArrowUp' title='Reverse board'>↑↓</button>
-    <div style='padding-left: 20px'></div>
-    <button data-action='start' data-key='Home' title='Start position'>⏮</button>
-    <button data-action='prev' data-key='ArrowLeft' title='Previous move'>❮</button>
-    <button data-action='play' data-key='Space' title='Play' data-toggle='⏸'>▶</button>
-    <button data-action='next' data-key='ArrowRight' title='Next move'>❯</button>
-    <button data-action='end' data-key='End' title='Last position'>⏭</button>
-    <div style='padding-left: 20px'></div>
-    <button data-action='fen' data-key='F f C c' title='Copy FEN to clipboard'>F</button>
-  </div>
-  <div class='cont-list _cont-list'><div class='event-info _info'></div><form>~A</form></div>
-  <div class='cont-title _drag-dialog'>~A</div>
-</div>
-"
-                       (moves-html pgn)
-                       title))
+         (html #❰
+           <div class='layout'>
+             <div class='cont-board'>
+               <div class='board _board'>
+                 <div class='_pieces'></div>
+               </div>
+             </div>
+             <div class='cont-ctrl'>
+               <button data-action='reverse' data-key='ArrowUp' title='Reverse board'>↑↓</button>
+               <div style='padding-left: 20px'></div>
+               <button data-action='start' data-key='Home' title='Start position'>⏮</button>
+               <button data-action='prev' data-key='ArrowLeft' title='Previous move'>❮</button>
+               <button data-action='play' data-key='Space' title='Play' data-toggle='⏸'>▶</button>
+               <button data-action='next' data-key='ArrowRight' title='Next move'>❯</button>
+               <button data-action='end' data-key='End' title='Last position'>⏭</button>
+               <div style='padding-left: 20px'></div>
+               <button data-action='fen' data-key='F f C c' title='Copy FEN to clipboard'>F</button>
+             </div>
+             <div class='cont-list _cont-list'>
+               <div class='event-info _info'></div>
+               <form>❰pgn | moves-html❱</form>
+             </div>
+             <div class='cont-title _drag-dialog'>❰title❱</div>
+           </div>❱)
          (node (dom:from-html html))
          (info (dom:query node "._info")))
     (labels ((add-info (name &key (label name) (trans nil))
@@ -697,15 +696,16 @@
                  index
                  (q:piece-char piece)))))))
 
-(defun move-html (output move san fen-before fen-after)
-  (format output
-          "<label class='~A'>~
-               <input name='move' type='radio' data-fen-before='~A' data-fen-after='~A' data-move='~A' />~
-               ~A~
-           </label>"
-          (if (q:move-white? move) "white" "black")
-          fen-before fen-after move
-          (replace-regexp #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g san "<span class='piece' data-piece='$&'></span>")))
+(defun move-html (move san fen-before fen-after)
+  #❰\
+    <label class='❰(if (q:move-white? move) "white" "black")❱'>\
+      <input name='move' type='radio' \
+             data-fen-before='❰fen-before❱' \
+             data-fen-after='❰fen-after❱' \
+             data-move='❰move❱' />\
+      ❰(replace-regexp #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g san
+                       #❰<span class='piece' data-piece='$&'></span>❱)❱\
+    </label>❱)
 
 (defun %moves-html (moves out &key (index 0))
   (let ((last-move nil)
@@ -733,13 +733,13 @@
                ((q:move-white? move)
                 (wrap)
                 (index (incf index))
-                (move-html out move san fen-before fen-after))
+                (write-string (move-html move san fen-before fen-after) out))
                (t
                 (unless has-wrapper
                   (wrap)
                   (index index)
                   (write-string "<label class='white'>..</label>" out))
-                (move-html out move san fen-before fen-after)
+                (write-string (move-html move san fen-before fen-after) out)
                 (unwrap)))))
           ((eq :variant (car m))
            (unwrap)

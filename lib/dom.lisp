@@ -33,7 +33,8 @@
            #:make-dialog
            #:close-dialog
            #:load-css
-           #:style))
+           #:style
+           #:esc))
 
 (in-package :dom)
 
@@ -383,3 +384,9 @@
 
 (defun-js close-dialog (dlg)
   "dlg._ymacs_object.close()")
+
+(defun esc (str)
+  (%:%html-escape str))
+
+(define-compiler-macro esc (str)
+  `(%:%html-escape ,str))
