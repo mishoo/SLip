@@ -66,8 +66,8 @@
                          (promo-char (q:piece-char promo-piece))
                          (el (dom:from-html
                               #❰<div class="piece fade-out" \
-                              data-index='❰to❱' \
-                              data-piece='❰promo-char❱'></div>❱)))
+                                     data-index='❰to❱' \
+                                     data-piece='❰promo-char❱'></div>❱)))
                     (dom:append-to el-pieces el)
                     (dom:trigger-reflow el)
                     (dom:remove-class el "fade-out")
@@ -339,8 +339,7 @@
                 (dom:remove-after (dom:closest curr "._move"))
                 (cond
                   ((q:move-white? move)
-                   (let* ((html #❰\
-                                  <div class='move _move'>\
+                   (let* ((html #❰<div class='move _move'>\
                                     ❰(move-html move san fen-before current-fen)❱\
                                   </div>❱)
                           (el (dom:from-html html)))
@@ -352,8 +351,7 @@
                      (dom:insert-after (dom:closest curr "label") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))))
                (t
-                (let* ((html #❰\
-                               <div class='variant _variant'>\
+                (let* ((html #❰<div class='variant _variant'>\
                                  <div class='move _move'>\
                                    ❰(unless (q:move-white? move)
                                       #❰<label class='white'>..</label>❱)❱\
@@ -446,13 +444,24 @@
 
          (select-promotion (dragged-piece moves)
            (let* ((q:*unicode* nil)
-                  (html (format nil "<div class='promotions ~:[black~;white~]'>~{~
-                                       <div class='piece' data-move='~D' data-piece='~C'></div>~
-                                     ~}</div>"
-                                (q:move-white? (car moves))
-                                (loop for move in moves
-                                      collect move
-                                      collect (q:piece-char (q:move-promoted-piece move)))))
+
+                  ;; XXX: which one looks more readable, this:
+                  (html #❰<div class='promotions ❰(if (q:move-white? (car moves)) "white" "black")❱'>\
+                            ❰(loop for move in moves strcat
+                                   #❰<div class='piece' data-move='❰move❱' \
+                                          data-piece='❰move | q:move-promoted-piece | q:piece-char❱'>\
+                                     </div>❱)❱\
+                          </div>❱)
+
+                  ;; XXX: or this: ?
+                  ;; (html (format nil "<div class='promotions ~:[black~;white~]'>~{~
+                  ;;                      <div class='piece' data-move='~D' data-piece='~C'></div>~
+                  ;;                    ~}</div>"
+                  ;;               (q:move-white? (car moves))
+                  ;;               (loop for move in moves
+                  ;;                     collect move
+                  ;;                     collect (q:piece-char (q:move-promoted-piece move)))))
+
                   (cont (dom:from-html html)))
              (dom:append-to el-board cont)
              (dom:with-events (dlg
@@ -502,30 +511,30 @@
       (labels
           ((main ()
              (%:%catch-all-errors)
-             (dom:with-events
-               (dlg
-                ("close" :signal :close)
-                ("click" :selector "[data-action]" :signal :action)
-                ("mousedown" :selector "._pieces > [data-piece]" :signal :piece-mousedown)
-                ("input" :selector "input[name='move']" :signal :move)
-                ("keydown" :signal :keydown)
-                ("transitionend" :signal :animation-end))
-               (catch 'exit-thread
-                 (loop with receivers = (make-hash
-                                         :close            #'on-close
-                                         :action           #'on-action
-                                         :move             #'on-move-click
-                                         :animation-end    #'on-animation-end
-                                         :keydown          #'on-keydown
-                                         :piece-mousedown  #'on-piece-mousedown)
-                       do (handler-case
-                              (sl-thread:without-interrupts
-                                (sl-thread:receive receivers))
-                            (error (err)
-                              (format *error-output* "!ERROR: ~A~%" err)))))
-               (format *error-output*
-                       "Thread exit ~A~%"
-                       (sl-thread:current-thread)))))
+             (sl-thread:without-interrupts
+               (dom:with-events
+                 (dlg
+                  ("close" :signal :close)
+                  ("click" :selector "[data-action]" :signal :action)
+                  ("mousedown" :selector "._pieces > [data-piece]" :signal :piece-mousedown)
+                  ("input" :selector "input[name='move']" :signal :move)
+                  ("keydown" :signal :keydown)
+                  ("transitionend" :signal :animation-end))
+                 (catch 'exit-thread
+                   (loop with receivers = (make-hash
+                                           :close            #'on-close
+                                           :action           #'on-action
+                                           :move             #'on-move-click
+                                           :animation-end    #'on-animation-end
+                                           :keydown          #'on-keydown
+                                           :piece-mousedown  #'on-piece-mousedown)
+                         do (handler-case
+                                (sl-thread:receive receivers)
+                              (error (err)
+                                (format *error-output* "!ERROR: ~A~%" err)))))
+                 (format *error-output*
+                         "Thread exit ~A~%"
+                         (sl-thread:current-thread))))))
 
         (setf thread (sl-thread:make-thread #'main))))))
 
@@ -593,8 +602,8 @@
               ;; 2.2. not found, we need to invent it.
               (setf el (dom:from-html
                         #❰<div class="piece _morph fade-out" \
-                        data-index="❰index❱" \
-                        data-piece="❰pchar❱"></div>❱))
+                               data-index="❰index❱" \
+                               data-piece="❰pchar❱"></div>❱))
               (dom:append-to el-pieces el)
               (dom:trigger-reflow el)
               (dom:remove-class el "fade-out")))))))
@@ -647,11 +656,15 @@
                (let ((value (get-header pgn name)))
                  (when value
                    (when (regexp-test #/^https?:\/\// value)
-                     (setf value (format nil "<a target='_blank' href='~A'>~A</a>"
-                                         value value)))
-                   (when trans (setf value (funcall trans value)))
-                   (let ((el (dom:from-html (format nil "<span class='name'>~A</span><span class='value'>~A</span>"
-                                                    label value))))
+                     (setf value
+                           #❰<a target='_blank' href='❰value | dom:esc❱'>\
+                               ❰value | dom:esc❱\
+                             </a>❱))
+                   (when trans
+                     (setf value (funcall trans value)))
+                   (let ((el (dom:from-html
+                              #❰<span class='name'>❰label❱</span>\
+                                <span class='value'>❰value❱</span>❱)))
                      (dom:append-to info el))))))
       (add-info "Event")
       (add-info "Site")
@@ -690,14 +703,12 @@
        board
        (lambda (piece row col index)
          (declare (ignore row col))
-         (write-string #❰\
-                         <div class='piece' data-index='❰index❱' \
+         (write-string #❰<div class='piece' data-index='❰index❱' \
                               data-piece='❰piece | q:piece-char❱'></div>❱
                        output))))))
 
 (defun move-html (move san fen-before fen-after)
-  #❰\
-    <label class='❰(if (q:move-white? move) "white" "black")❱'>\
+  #❰<label class='❰(if (q:move-white? move) "white" "black")❱'>\
       <input name='move' type='radio' \
              data-fen-before='❰fen-before❱' \
              data-fen-after='❰fen-after❱' \
@@ -711,11 +722,11 @@
         (has-wrapper nil))
     (labels
         ((index (index)
-           (format out "<span class='index'>~D.</span>" index))
+           (write-string #❰<span class='index'>❰index❱.</span>❱ out))
          (wrap ()
            (unwrap)
            (setf has-wrapper t)
-           (format out "<div class='move _move'>"))
+           (write-string "<div class='move _move'>" out))
          (unwrap ()
            (when has-wrapper
              (write-string "</div>" out)

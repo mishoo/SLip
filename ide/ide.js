@@ -78,6 +78,11 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
         "»" : "«",
     };
 
+    constructor(...args) {
+        super(...args);
+        this._html._defaultToken = "string";
+    }
+
     get passedParens() {
         return [
             ...super.passedParens,
@@ -122,11 +127,11 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
         let s = this._stream, m;
         if (this._mode === this._html) {
             if (s.lookingAt("\\")) {
-                this.t("xml-cdata-starter");
+                this._html.t("xml-cdata-starter");
                 if ((m = s.lookingAt(this.WHITESPACE))) {
                     s.col += m[0].length;
                 } else if ((m = s.lookingAt(/^[n]/))) {
-                    this.t("xml-cdata-starter", m[0].length);
+                    this._html.t("xml-cdata-starter", m[0].length);
                 } else {
                     return this._html.next();
                 }

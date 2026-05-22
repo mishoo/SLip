@@ -88,21 +88,13 @@
                                  ", col: " (%stream-col ,stream))))
                 (read-while (pred)
                   (let ((out (%make-text-memory-output-stream)) rec)
-                    (labels ((rec (ch)
-                               (when (and ch (funcall pred ch))
-                                 (%stream-put out (next))
-                                 (rec (peek)))))
-                      (rec (peek)))
+                    (let rec ((ch (peek)))
+                      (when (and ch (funcall pred ch))
+                        (%stream-put out (next))
+                        (rec (peek))))
                     (%get-output-stream-string out)))
                 (skip-ws ()
-                  (read-while (lambda (ch)
-                                (member ch '(#\Space
-                                             #\Newline
-                                             #\Tab
-                                             #\Page
-                                             #\Line_Separator
-                                             #\Paragraph_Separator
-                                             #\NO-BREAK_SPACE)))))
+                  (read-while #'%:whitespacep))
                 (expect (ch)
                   (unless (eq (next) ch)
                     (croak (strcat "Expecting " ch)))))

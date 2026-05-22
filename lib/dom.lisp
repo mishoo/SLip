@@ -94,11 +94,11 @@
   }
 ")
 
-(defun-js insert-before (anchor sibling)
-  "return anchor.before(sibling)")
+(defun-js insert-before (anchor new-node)
+  "return anchor.before(new_node)")
 
-(defun-js insert-after (anchor sibling)
-  "return anchor.after(sibling)")
+(defun-js insert-after (anchor new-node)
+  "return anchor.after(new_node)")
 
 (defun-js replace-with (element replacement)
   "return element.replaceWith(replacement)")
@@ -293,13 +293,15 @@
                             (signal event-name)) "
   let handler = ev => {
     let target = ev.target;
-    let send_signal = () =>
+    if (!selector) {
       LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
-    if (!selector)
-      return send_signal();
+      return;
+    }
     while (target instanceof Element) {
-      if (target.matches(selector))
-        return send_signal();
+      if (target.matches(selector)) {
+        LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
+        return;
+      }
       target = target.parentElement;
     }
   };

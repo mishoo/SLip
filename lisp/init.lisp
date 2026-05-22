@@ -89,7 +89,6 @@
 (defmacro defpackage (name &rest options)
   (let ((nicknames nil)
         (use nil)
-        (local nil)
         (pak (gensym "DEFPACKAGE")))
     (foreach options
       (lambda (opt)
@@ -97,9 +96,7 @@
           (:nicknames
            (setq nicknames (append nicknames (cdr opt))))
           (:use
-           (setq use (append use (cdr opt))))
-          (:local-nicknames
-           (setq local (append local (cdr opt)))))))
+           (setq use (append use (cdr opt)))))))
     `(let ((,pak (make-package ',name ',use ',nicknames)))
        ,@(map1 (lambda (opt)
                  (case (car opt)

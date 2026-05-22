@@ -1,12 +1,28 @@
-;;;; This file implements the compiler.  To bootstrap, it should be
-;;;; compiled using the JavaScript version (compiler.js).  That version
-;;;; will stall so to keep this working with compiler.js you should
-;;;; rely only on the following operators:
+;;;; The following, unfortunately, no longer holds true:
 ;;;;
-;;;; IF, QUOTE, PROGN, SETQ, NOT, C/C, LET, LET*, LABELS, FLET,
-;;;; LAMBDA, FUNCTION and %FN
+;;;; <lies>
+;;;;     This file implements the compiler.  To bootstrap, it should be
+;;;;     compiled using the JavaScript version (compiler.js).  That version
+;;;;     will stall so to keep this working with compiler.js you should
+;;;;     rely only on the following operators:
 ;;;;
-;;;; Don't customize the reader in this file.
+;;;;     IF, QUOTE, PROGN, SETQ, NOT, C/C, LET, LET*, LABELS, FLET,
+;;;;     LAMBDA, FUNCTION and %FN
+;;;;
+;;;;     Don't customize the reader in this file.
+;;;; </lies>
+;;;;
+;;;; Yes, this file implements the compiler. But no, it can no longer be
+;;;; compiled by compiler.js; it needs to be compiled by itself. As I kept
+;;;; adding features, I ended up using them in the compiler itself — that's
+;;;; easy: you compile it once, and then you can use the feature. This is why,
+;;;; for example, I can use defun or defmacro before they are defined.
+;;;;
+;;;; Read “trusting trust” by Ken Thompson if you didn't already.
+;;;;
+;;;; At least, it should *only* use features defined here — so, no SETF, no
+;;;; LOOP, no DO, no sequence functions, no FORMAT, etc. Maybe someday I will
+;;;; bootstrap it once again, but for the time being, it has a life of its own.
 
 (defmacro in-package (name)
   `(setq *package* (find-package ',name)))
@@ -469,8 +485,7 @@
            (let ((str (read-escaped #\/ #\/ t))
                  (mods (read-while
                         (lambda (ch)
-                          (%memq (downcase ch)
-                                 #(#\g #\m #\i #\y #\u))))))
+                          (%memq (downcase ch) "gmiyu")))))
              (make-regexp str (downcase mods))))
 
          (skip-comment ()
@@ -556,11 +571,15 @@
                            (export sym +keyword-package+)
                            sym)
                           (t
-                           (setq pak (find-package pak))
-                           (if internal
-                               (intern sym pak)
-                               (or (%find-exported-symbol sym pak)
-                                   (croak (strcat "Symbol " sym " not accessible in package " pak)))))))
+                           (let ((package (find-package pak)))
+                             (cond
+                               ((not package)
+                                (croak (strcat "Package " pak " not found")))
+                               (internal
+                                (intern sym package))
+                               (t
+                                (or (%find-exported-symbol sym package)
+                                    (croak (strcat "Symbol " sym " not accessible in package " package)))))))))
                       (intern str *package*)))))
 
          (read-char ()
@@ -638,7 +657,7 @@
          (read-quasiquote ()
            (skip #\`)
            (skip-ws)
-           (if (%memq (peek) #(#\( #\` #\' #\,))
+           (if (%memq (peek) "(`',")
                (let* ((qq (list nil))
                       (in-qq (cons qq in-qq))
                       (token (read-token)))
@@ -730,7 +749,7 @@
                ((symbolp filter)
                 (setq exp `(,filter ,exp)))
                (t
-                (croak "Invalid filter")))
+                (croak (strcat "Invalid filter" (%dump filter)))))
              (skip-ws)
              (case (peek)
                (#\❱
@@ -1518,6 +1537,21 @@
 
 (define-compiler-macro null (lst)
   `(not ,lst))
+
+(define-compiler-macro strcat (&whole form &rest args)
+  (let* ((changed nil)
+         (args (map1 (lambda (x)
+                       (cond
+                         ((and (consp x)
+                               (eq 'strcat (car x)))
+                          (setq changed t)
+                          (cdr x))
+                         (t
+                          (list x))))
+                     args)))
+    (if changed
+        `(strcat ,@(apply #'append args))
+        form)))
 
 (defun make-compiler-env ()
   ;; :lex should match the runtime lexical environment; both

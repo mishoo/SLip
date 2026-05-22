@@ -143,7 +143,7 @@
          (*turtle-context* nil))
      ,@body))
 
-(defglobal +PI+ (%:%js-eval "Math.PI"))
+(defglobal +PI+ pi)
 (defglobal +PI2+ (/ +PI+ 2))
 
 (defmacro save-excursion (&body body)
@@ -213,16 +213,15 @@
 (defun penup () (setf *pen* nil))
 (defun pendown () (setf *pen* t))
 
-(defun clear args
-  (destructuring-bind (&key keep-context) args
-    (%dom-clear *canvas*)
-    (unless keep-context
-      (setf *position* (cons 0 0)
-            *orientation* 90
-            *pen* t)
-      (if *show-turtle*
-          (draw-turtle)
-          (hide-turtle)))))
+(defun clear (&key keep-context)
+  (%dom-clear *canvas*)
+  (unless keep-context
+    (setf *position* (cons 0 0)
+          *orientation* 90
+          *pen* t)
+    (if *show-turtle*
+        (draw-turtle)
+        (hide-turtle))))
 
 (defun triangle (h base)
   (let* ((x (/ base 2))
