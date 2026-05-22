@@ -691,9 +691,18 @@
                    (#\❱
                     (next)
                     (add-segment)
-                    (if args
-                        `(%:strcat ,@(nreverse args))
-                        ""))
+                    (setq args (nreverse args))
+                    (cond
+                      ((let rec ((args args))
+                         (if args
+                             (multiple-value-bind (constant? value)
+                                 (constant-value (car args))
+                               (when constant?
+                                 (rec (cdr args))))
+                             t))
+                       (apply #'%:strcat (map1 #'eval args)))
+                      (t
+                       `(%:strcat ,@args))))
                    (otherwise
                     (%stream-put segment (next))
                     (rec (peek) segment)))))))

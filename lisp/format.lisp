@@ -691,10 +691,8 @@
        (return-from abort-format-iteration nil))
      ,args))
 
-(define-compiler-macro %print-integer
-    (&whole decline
-            output colmod? atmod?
-            base mincol padchar commachar comma-interval number)
+(defmacro %inline-print-integer
+    (output colmod? atmod? base mincol padchar commachar comma-interval number)
   `(let (($x (floor ,number)))
      ,@(cond
          ((and atmod? (not (eql base 10)))
@@ -734,8 +732,8 @@
              ,@(format-arg args padchar #\Space)
              ,@(format-arg args commachar #\,)
              ,@(format-arg args comma-interval 3))
-          (%print-integer ,output ,colmod? ,atmod?
-                          ,,base ,mincol ,padchar ,commachar ,comma-interval (pop ,args))
+          (%inline-print-integer ,output ,colmod? ,atmod?
+                                 ,,base ,mincol ,padchar ,commachar ,comma-interval (pop ,args))
           ,args))))
 
 (define-integer-compiler-macro #\D 10)

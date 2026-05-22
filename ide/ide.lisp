@@ -11,12 +11,6 @@
 (import '(sl::defun-memoize2))
 (export '(make-dialog signal-info focus-editor))
 
-(defun grep (list pred)
-  (when list
-    (if (funcall pred (car list))
-        (cons (car list) (grep (cdr list) pred))
-        (grep (cdr list) pred))))
-
 (defglobal *handlers* (make-hash))
 
 (defparameter *results* nil)
@@ -149,8 +143,8 @@
                                             (quote-regexp (replace-regexp #/\./g query "-"))
                                             "[^-_./]*[-_./]"))
                                    "i"))
-                  (matching (grep all (lambda (name)
-                                        (regexp-test rx name)))))
+                  (matching (remove-if (lambda (name)
+                                         (not (regexp-test rx name))) all)))
              (sort matching
                    (lambda (a b)
                      (< (lev a query)
