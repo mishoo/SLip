@@ -61,7 +61,7 @@
                                 (q:move-captured-index move)))
                      (piece (piece-element from)))
                 (when (q:move-promote? move)
-                  (let* ((*unicode* nil)
+                  (let* ((q:*unicode* nil)
                          (promo-piece (q:move-promoted-piece move))
                          (promo-char (q:piece-char promo-piece))
                          (el (dom:from-html
@@ -445,7 +445,7 @@
                            until (eq 'drag-done (sl-thread:receive drag-receivers)))))))))
 
          (select-promotion (dragged-piece moves)
-           (let* ((*unicode* nil)
+           (let* ((q:*unicode* nil)
                   (html (format nil "<div class='promotions ~:[black~;white~]'>~{~
                                        <div class='piece' data-move='~D' data-piece='~C'></div>~
                                      ~}</div>"
@@ -541,7 +541,7 @@
   #❰.piece[data-index="❰index❱"]:not(.fade-out, ._morph)❱)
 
 (defun morph-to-fen (el-pieces fen)
-  (let* ((*unicode* nil)
+  (let* ((q:*unicode* nil)
          (g (q:make-game))
          (board (q:game-board g)))
     (q:reset-from-fen g fen)
@@ -685,16 +685,15 @@
 
 (defun pieces-html (board)
   (with-output-to-string (output)
-    (let ((*unicode* nil))
+    (let ((q:*unicode* nil))
       (q:board-foreach
        board
        (lambda (piece row col index)
          (declare (ignore row col))
-         (format output "<div class='piece' ~
-                              data-index='~D' ~
-                              data-piece='~C'></div>"
-                 index
-                 (q:piece-char piece)))))))
+         (write-string #❰\
+                         <div class='piece' data-index='❰index❱' \
+                              data-piece='❰piece | q:piece-char❱'></div>❱
+                       output))))))
 
 (defun move-html (move san fen-before fen-after)
   #❰\
