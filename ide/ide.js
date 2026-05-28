@@ -113,10 +113,16 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
                 return true;
             }
             if (s.lookingAt("❱")) {
-                this._html.popInParen("❰", 1, "string-stopper");
+                this._html.popInParen("❰", 1, "negation");
                 this._mode = this._html;
                 --this._nest;
                 return true;
+            }
+            if (this._nest > 0) {
+                if (s.lookingAt("|")) {
+                    this.t("negation", 1);
+                    return true;
+                }
             }
             return super.readCustom();
         }
@@ -127,11 +133,11 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
         let s = this._stream, m;
         if (this._mode === this._html) {
             if (s.lookingAt("\\")) {
-                this._html.t("xml-cdata-starter");
+                this._html.t("negation");
                 if ((m = s.lookingAt(this.WHITESPACE))) {
                     s.col += m[0].length;
                 } else if ((m = s.lookingAt(/^[n]/))) {
-                    this._html.t("xml-cdata-starter", m[0].length);
+                    this._html.t("negation", m[0].length);
                 } else {
                     return this._html.next();
                 }
@@ -143,7 +149,7 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
                 return;
             }
             if (s.lookingAt("❰")) {
-                this._html.pushInParen("❰", "string-starter");
+                this._html.pushInParen("❰", "negation");
                 this._mode = this;
                 ++this._nest;
                 return;

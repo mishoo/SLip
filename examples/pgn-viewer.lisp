@@ -454,13 +454,13 @@
                           </div>❱)
 
                   ;; XXX: or this: ?
-                  ;; (html (format nil "<div class='promotions ~:[black~;white~]'>~{~
-                  ;;                      <div class='piece' data-move='~D' data-piece='~C'></div>~
-                  ;;                    ~}</div>"
-                  ;;               (q:move-white? (car moves))
-                  ;;               (loop for move in moves
-                  ;;                     collect move
-                  ;;                     collect (q:piece-char (q:move-promoted-piece move)))))
+                  (html2 (format nil "<div class='promotions ~:[black~;white~]'>~{~
+                                        <div class='piece' data-move='~D' data-piece='~C'></div>~
+                                      ~}</div>"
+                                 (q:move-white? (car moves))
+                                 (loop for move in moves
+                                       collect move
+                                       collect (q:piece-char (q:move-promoted-piece move)))))
 
                   (cont (dom:from-html html)))
              (dom:append-to el-board cont)
