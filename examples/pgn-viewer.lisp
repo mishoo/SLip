@@ -727,10 +727,10 @@
            (wrap ()
              (unwrap)
              (setf has-wrapper t)
-             (write-string "<div class='move _move'>" out))
+             (write-string #❰<div class='move _move'>❱ out))
            (unwrap ()
              (when has-wrapper
-               (write-string "</div>" out)
+               (write-string #❰</div>❱ out)
                (setf has-wrapper nil))))
         (dolist (m moves)
           (cond
@@ -749,14 +749,18 @@
                   (unless has-wrapper
                     (wrap)
                     (index index)
-                    (write-string "<label class='white'>..</label>" out))
+                    (write-string #❰<label class='white'>..</label>❱ out))
                   (write-string (move-html move san fen-before fen-after) out)
                   (unwrap)))))
             ((eq :variant (car m))
              (unwrap)
-             (write-string "<div class='variant _variant'>" out)
-             (%moves-html (cdr m) :index (if (q:move-white? last-move) (1- index) index))
-             (write-string "</div>" out))))
+             (write-string #❰<div class='variant _variant'>
+                               ❰(%moves-html (cdr m)
+                                             :index (if (q:move-white? last-move)
+                                                        (1- index)
+                                                        index))❱
+                             </div>❱
+                           out))))
         (unwrap)))))
 
 (defun moves-html (pgn)

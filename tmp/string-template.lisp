@@ -14,6 +14,8 @@
 "❰foo❱"
 #| ❰foo❱ |#
 
+;; #❰foo ❰❱ bar❱
+
 #(1 2 3)
 
 #❰foo ❰1❱ ❰#❰bar❱❱ ❰(exp 2)❱ baz❱
@@ -35,8 +37,8 @@
                      #❰❰(loop for i from 1 to 9
                               for j from i to 2
                               sum j)
-                       | exp
-                       | (fmt "~,5F")❱❱)❱";
+                         | exp
+                         | (fmt "~,5F")❱❱)❱";
         }
       </script>
     </span-foo>
@@ -53,4 +55,11 @@
                 (bar 2))
             #❰foo ❰(+ foo bar) | square❱ bar❱)❱❱)
 
-(let)
+(defmacro looping (tmpl &rest bindings)
+  `(loop ,@bindings strcat ,tmpl))
+
+#❰❰
+    #❰<div class="item-❰id❱">❰label❱</div>\n❱
+    | (looping for label in '(foo bar baz)
+               for id from 1)
+    ❱❱

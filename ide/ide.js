@@ -61,10 +61,11 @@ function webdav_save(filename, content, cont) {
     xhr.send(content);
 };
 
+const EMBEDDED_EXP = {};
+
 class Lang_SLip extends Ymacs_Lang_Lisp {
     _mode = this;
     _html = this._tok.getLanguage("html");
-    _nest = 0;
     OPEN_PAREN = {
         "(" : ")",
         "{" : "}",
@@ -94,12 +95,10 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
         let _super = super.copy();
         let _html = this._html.copy();
         let _mode = this._mode;
-        let _nest = this._nest;
         return () => {
             let self = _super();
             self._html = _html();
             self._mode = _mode;
-            self._nest = _nest;
             return self;
         };
     }
@@ -114,11 +113,14 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
             }
             if (s.lookingAt("❱")) {
                 this._html.popInParen("❰", 1, "negation");
-                this._mode = this._html;
-                --this._nest;
+                if (this._formStack.cdr.car === EMBEDDED_EXP) {
+                    this._formLen = this.popFormStack();
+                    this.popFormStack();
+                    this._mode = this._html;
+                }
                 return true;
             }
-            if (this._nest > 0) {
+            if (this._formStack.cdr.car === EMBEDDED_EXP) {
                 if (s.lookingAt("|")) {
                     this.t("negation", 1);
                     return true;
@@ -150,8 +152,10 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
             }
             if (s.lookingAt("❰")) {
                 this._html.pushInParen("❰", "negation");
+                this.pushFormStack(EMBEDDED_EXP);
+                this.pushFormStack(this._formLen);
+                this._formLen = 0;
                 this._mode = this;
-                ++this._nest;
                 return;
             }
         }
@@ -159,7 +163,14 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
     }
 
     indentation() {
-        return this._mode === this ? super.indentation() : this._mode.indentation();
+        if (this._mode === this) {
+            if (this._formStack.cdr.car === EMBEDDED_EXP) {
+                return this._html._inParens.car.c1 + this.indent_level();
+            }
+            return super.indentation();
+        } else {
+            return this._mode.indentation();
+        }
     }
 }
 
