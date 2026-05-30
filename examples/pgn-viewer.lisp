@@ -447,7 +447,7 @@
 
                   ;; XXX: which one looks more readable, this:
                   (html #❰<div class='promotions ❰(if (q:move-white? (car moves)) "white" "black")❱'>\
-                            ❰(loop for move in moves strcat
+                            ❰(loop for move in moves collect
                                    #❰<div class='piece' data-move='❰move❱' \
                                           data-piece='❰move | q:move-promoted-piece | q:piece-char❱'>\
                                      </div>❱)❱\
@@ -717,58 +717,52 @@
                        #❰<span class='piece' data-piece='$&'></span>❱)❱\
     </label>❱)
 
-(defun %moves-html (moves out &key (index 0))
-  (let ((last-move nil)
-        (has-wrapper nil))
-    (labels
-        ((index (index)
-           (write-string #❰<span class='index'>❰index❱.</span>❱ out))
-         (wrap ()
-           (unwrap)
-           (setf has-wrapper t)
-           (write-string "<div class='move _move'>" out))
-         (unwrap ()
-           (when has-wrapper
-             (write-string "</div>" out)
-             (setf has-wrapper nil))))
-      (dolist (m moves)
-        (cond
-          ((eq :move (car m))
-           (let ((san (getf m :san))
-                 (fen-before (getf m :fen-before))
-                 (fen-after (getf m :fen-after))
-                 (move (getf m :move)))
-             (setf last-move move)
-             (cond
-               ((q:move-white? move)
-                (wrap)
-                (index (incf index))
-                (write-string (move-html move san fen-before fen-after) out))
-               (t
-                (unless has-wrapper
+(defun %moves-html (moves &key (index 0))
+  (with-output-to-string (out)
+    (let ((last-move nil)
+          (has-wrapper nil))
+      (labels
+          ((index (index)
+             (write-string #❰<span class='index'>❰index❱.</span>❱ out))
+           (wrap ()
+             (unwrap)
+             (setf has-wrapper t)
+             (write-string "<div class='move _move'>" out))
+           (unwrap ()
+             (when has-wrapper
+               (write-string "</div>" out)
+               (setf has-wrapper nil))))
+        (dolist (m moves)
+          (cond
+            ((eq :move (car m))
+             (let ((san (getf m :san))
+                   (fen-before (getf m :fen-before))
+                   (fen-after (getf m :fen-after))
+                   (move (getf m :move)))
+               (setf last-move move)
+               (cond
+                 ((q:move-white? move)
                   (wrap)
-                  (index index)
-                  (write-string "<label class='white'>..</label>" out))
-                (write-string (move-html move san fen-before fen-after) out)
-                (unwrap)))))
-          ((eq :variant (car m))
-           (unwrap)
-           (write-string "<div class='variant _variant'>" out)
-           (%moves-html (cdr m) out
-                        :index (if (q:move-white? last-move) (1- index) index))
-           (write-string "</div>" out))))
-      (unwrap))))
+                  (index (incf index))
+                  (write-string (move-html move san fen-before fen-after) out))
+                 (t
+                  (unless has-wrapper
+                    (wrap)
+                    (index index)
+                    (write-string "<label class='white'>..</label>" out))
+                  (write-string (move-html move san fen-before fen-after) out)
+                  (unwrap)))))
+            ((eq :variant (car m))
+             (unwrap)
+             (write-string "<div class='variant _variant'>" out)
+             (%moves-html (cdr m) :index (if (q:move-white? last-move) (1- index) index))
+             (write-string "</div>" out))))
+        (unwrap)))))
 
 (defun moves-html (pgn)
-  (with-output-to-string (output)
-    (write-string "<div class='moves-list _moves-list'>" output)
-    (%moves-html (getf pgn :moves) output)
-    (write-string "</div>" output)))
-
-(defun log-noint ()
-  (let ((noint (%:%no-interrupts t)))
-    (format t "NOINT: ~A~%" noint)
-    (%:%no-interrupts noint)))
+  #❰<div class='moves-list _moves-list'>\
+      ❰(%moves-html (getf pgn :moves))❱\
+    </div>❱)
 
 (defun test ()
   (display-game (sl-stream:open-url "examples/test.pgn")))

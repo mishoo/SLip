@@ -1019,20 +1019,22 @@ defp("%seq-cat", true, function(m, nargs){
 
 /* -----[ strings ]----- */
 
-function strcat(m, n) {
-    var ret = "";
-    while (n-- > 0) {
-        var arg = m.pop();
+function strcat(array) {
+    let ret = "";
+    for (let i = 0; i < array.length; ++i) {
+        let arg = array[i];
         switch (typeof arg) {
           case "string":
           case "number":
-            ret = arg + ret;
+            ret += arg;
             break;
           default:
             if (arg === false) continue;
-            if (LispChar.is(arg)) ret = arg.value + ret;
-            else if (LispSymbol.is(arg)) ret = LispSymbol.symname(arg) + ret;
-            else if (LispPackage.is(arg)) ret = arg.name + ret;
+            if (LispChar.is(arg)) ret += arg.value;
+            else if (LispSymbol.is(arg)) ret += LispSymbol.symname(arg);
+            else if (LispPackage.is(arg)) ret += arg.name;
+            else if (LispVector.is(arg)) ret += strcat(arg);
+            else if (LispCons.is(arg)) ret += strcat(LispCons.toArray(arg));
             else error("Unrecognized argument type in STRCAT " + arg);
         }
     }
@@ -1040,7 +1042,7 @@ function strcat(m, n) {
 };
 
 defp("strcat", false, function(m, nargs){
-    return strcat(m, nargs);
+    return strcat(m.pop_frame(nargs));
 });
 
 defp("strjoin", false, function(m, nargs){
@@ -3000,7 +3002,7 @@ defp("%stream-next", true, function(m, nargs){
 
 defp("%stream-put", true, function(m, nargs){
     checknargs(nargs, 1);
-    var text = strcat(m, nargs - 1);
+    var text = strcat(m.pop_frame(nargs - 1));
     var stream = m.pop();
     checktype(stream, LispTextOutputStream);
     return stream.put(text);
