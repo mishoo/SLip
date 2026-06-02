@@ -124,7 +124,7 @@
 
 (def-print (string)
   (if *print-escape*
-      (<< #\" (replace-regexp #/["\\]/g string "\\$&") #\")
+      (<< #\" (regexp-replace string #/["\\]/g "\\$&") #\")
       (<< string)))
 
 (def-print (character)
@@ -215,7 +215,7 @@
                            (let ((ccol (%stream-col *pp-stream*)))
                              (if (or (< 12 (- ccol *indentation*))
                                      (and (symbolp (car lst))
-                                          (regexp-test #/^(?:with-|def)/i (symbol-name (car lst)))))
+                                          (regexp-test (symbol-name (car lst)) #/^(?:with-|def)/i)))
                                  (progn
                                    (setf first 'newline)
                                    (+ 2 *indentation*))

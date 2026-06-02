@@ -1245,28 +1245,28 @@ defp("make-regexp", false, function(m, nargs){
 
 defp("regexp-test", false, function(m, nargs){
     checknargs(nargs, 2);
-    var str = m.pop(), rx = m.pop();
-    checktype(str, LispString);
+    var rx = m.pop(), str = m.pop();
     checktype(rx, LispRegexp);
+    checktype(str, LispString);
     return rx.test(str) || false;
 });
 
 defp("regexp-exec", false, function(m, nargs){
     checknargs(nargs, 2);
-    var str = m.pop(), rx = m.pop();
-    checktype(str, LispString);
+    var rx = m.pop(), str = m.pop();
     checktype(rx, LispRegexp);
+    checktype(str, LispString);
     return rx.exec(str) || false;
 });
 
-defp("replace-regexp", false, function(m, nargs){
+defp("regexp-replace", false, function(m, nargs){
     checknargs(nargs, 3);
-    var replacement = as_string(m.pop()), string = as_string(m.pop()), rx = m.pop();
+    var replacement = as_string(m.pop()), rx = m.pop(), string = as_string(m.pop());
     checktype(rx, LispRegexp);
     return string.replace(rx, replacement);
 });
 
-defp("quote-regexp", false, function(m, nargs){
+defp("regexp-quote", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     var str = as_string(m.pop());
     return str.replace(/([\[\]\(\)\{\}\.\*\+\?\|\\])/g, "\\$1");

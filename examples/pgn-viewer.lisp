@@ -655,7 +655,7 @@
     (labels ((add-info (name &key (label name) (trans nil))
                (let ((value (get-header pgn name)))
                  (when value
-                   (when (regexp-test #/^https?:\/\// value)
+                   (when (regexp-test value #/^https?:\/\//)
                      (setf value
                            #❰<a target='_blank' href='❰value | dom:esc❱'>\
                                ❰value | dom:esc❱\
@@ -713,7 +713,7 @@
              data-fen-before='❰fen-before❱' \
              data-fen-after='❰fen-after❱' \
              data-move='❰move❱' />\
-      ❰(replace-regexp #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g san
+      ❰(regexp-replace san #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g
                        #❰<span class='piece' data-piece='$&'></span>❱)❱\
     </label>❱)
 

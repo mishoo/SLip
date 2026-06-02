@@ -7,12 +7,12 @@
 (export '(defun-js lambda-js))
 
 (defun to-js-name (name)
-  (setf name (downcase (replace-regexp #/-+/g name "_")))
-  (aif (regexp-exec #/^%/ name)
+  (setf name (downcase (regexp-replace name #/-+/g "_")))
+  (aif (regexp-exec name #/^%/)
        (setf name (strcat "_" (substr name 1))))
-  (aif (regexp-exec #/^\*(.*)\*$/ name)
+  (aif (regexp-exec name #/^\*(.*)\*$/)
        (setf name (upcase (svref it 1))))
-  (aif (regexp-exec #/^\+(.*)\+$/ name)
+  (aif (regexp-exec name #/^\+(.*)\+$/)
        (setf name (strcat "$" (upcase (svref it 1)))))
   name)
 
@@ -23,7 +23,7 @@
          (sym (gensym name))
          (js-argnames (mapcar #'to-js-name argnames)))
     `(progn
-       (defglobal ,sym
+       (defconstant ,sym
          (%js-eval ,(format nil "function ~A (~{~A~^, ~}) { ~A }" js-name js-argnames body)))
        (defun ,name ,args
          (%js-apply ,sym nil (vector ,@argnames))))))

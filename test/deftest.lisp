@@ -85,7 +85,7 @@
                             (cond
                               ((stringp match)
                                (string-equal match (symbol-name name)))
-                              ((regexp-test match (symbol-name name))))
+                              ((regexp-test (symbol-name name) match)))
                             (not (and (not all) allp this-slow)))
                        (and (not match)
                             (not this-slow)))

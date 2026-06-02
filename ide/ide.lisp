@@ -138,13 +138,13 @@
 (labels ((symbol-completion (query all)
            (setf all (mapcar #'string all))
            (let* ((rx (make-regexp (strcat "^"
-                                           (replace-regexp
+                                           (regexp-replace
+                                            (regexp-quote (regexp-replace query #/\./g "-"))
                                             #/[-_.\/]/g
-                                            (quote-regexp (replace-regexp #/\./g query "-"))
                                             "[^-_./]*[-_./]"))
                                    "i"))
                   (matching (remove-if (lambda (name)
-                                         (not (regexp-test rx name))) all)))
+                                         (not (regexp-test name rx))) all)))
              (sort matching
                    (lambda (a b)
                      (< (lev a query)
@@ -154,7 +154,7 @@
     (let (m)
       (cond
         ;; keyword?
-        ((setf m (regexp-exec #/^:([^:]*)/ query))
+        ((setf m (regexp-exec query #/^:([^:]*)/))
          (let* ((query (elt m 1))
                 (comps (ignore-errors
                         (symbol-completion query
@@ -164,7 +164,7 @@
            (mapcar (lambda (x) (strcat ":" x)) comps)))
 
         ;; fully qualified symbol?
-        ((setf m (regexp-exec #/^([^:]*?)(::?)([^:]*)/ query))
+        ((setf m (regexp-exec query #/^([^:]*?)(::?)([^:]*)/))
          (let* ((pak (ignore-errors
                       (find-package (upcase (elt m 1)))))
                 (sep (elt m 2))
@@ -177,7 +177,7 @@
                                          (%accessible-symbols pak external)))))))
 
         ;; no colon?
-        ((regexp-test #/[^:]/ query)
+        ((regexp-test query #/[^:]/)
          (symbol-completion query (append (mapcar (lambda (pak)
                                                     (string (list pak ":")))
                                                   (list-all-packages))
