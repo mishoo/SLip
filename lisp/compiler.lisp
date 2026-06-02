@@ -18,7 +18,7 @@
 ;;;; easy: you compile it once, and then you can use the feature. This is why,
 ;;;; for example, I can use defun or defmacro before they are defined.
 ;;;;
-;;;; Read “trusting trust” by Ken Thompson if you didn't already.
+;;;; Read “Trusting Trust” by Ken Thompson if you didn't already.
 ;;;;
 ;;;; At least, it should *only* use features defined here — so, no SETF, no
 ;;;; LOOP, no DO, no sequence functions, no FORMAT, etc. Maybe someday I will
@@ -2963,7 +2963,8 @@
   (apply #'compile-case args))
 
 (defconstant *core-files*
-  '("lisp/init.lisp"
+  '("lisp/compiler.lisp"
+    "lisp/init.lisp"
     "lisp/array.lisp"
     "lisp/byte.lisp"
     "lisp/hash.lisp"
@@ -2986,11 +2987,10 @@
 (defun make-fasl-bundle (&optional (output "slip-bundle.fasl"))
   (%gensym-reset)
   (with-undefined-warnings
-    (compile-bundle (list* "lisp/compiler.lisp" *core-files*) output)))
+    (compile-bundle *core-files* output)))
 
 (defun recompile-everything ()
   (let ((files (list* "lisp/compiler.lisp" ;; compile this one twice.
-                      "lisp/compiler.lisp"
                       *core-files*)))
     ;; generate individual fasl-s
     (foreach files

@@ -18,8 +18,8 @@
           upfrom downfrom being each the of using hash-key hash-keys hash-value
           hash-values present-symbol present-symbols symbol symbols external-symbol
           external-symbols while until initially always never thereis to downto upto
-          find maximizes minimizes that which below above strcat
-          value loop-finish))
+          find finding maximizes minimizes that which below above strcat
+          loop-finish))
 
 (defpackage :sl-loop
   (:use :sl)
@@ -557,11 +557,11 @@
 ;;   (loop for el in '(1 2 7 4) find el minimizing (/ 1 el))
 ;;
 ;;   (loop for el in '(1 2 7 4)
-;;                  find the el which minimizes (/ 22 el) into best-el using (value best-val)
+;;                  find the el which minimizes (/ 22 el) into best-el and best-val
 ;;                  finally (return (list best-el best-val)))
 ;;
 ;; Let's just do it, it's simple:
-(defparser find (args)
+(defparser (find finding) (args)
   (when (iskw (car args) 'the)
     (pop args))
   (let ((el (pop args))
@@ -576,13 +576,9 @@
     (setf form (pop args)
           name (maybe-into '$find-val))
     (let ((best (cond
-                  ((iskw (car args) 'using)
+                  ((iskw (car args) 'and)
                    (pop args)
-                   (let ((x (pop args)))
-                     (assert (and (consp x)
-                                  (eq 'value (car x)))
-                             "Expected (VALUE best-val)")
-                     (cadr x)))
+                   (pop args))
                   (t
                    (gensym "best")))))
       (list-nconc *loop-variables* (list best name))

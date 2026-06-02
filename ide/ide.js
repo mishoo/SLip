@@ -81,7 +81,7 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
 
     constructor(...args) {
         super(...args);
-        this._html._defaultToken = "string";
+        // this._html._defaultToken = "string";
     }
 
     get passedParens() {
@@ -322,6 +322,13 @@ class Ymacs_SL extends Ymacs {
             localStorage.setItem(".slip-theme", JSON.stringify(theme));
         }
         return super.setColorTheme(theme);
+    }
+    toggleBarCursor(nosave = false) {
+        super.toggleBarCursor();
+        if (!nosave) {
+            let is_block = this.hasClass("Ymacs-cursor-block");
+            localStorage.setItem(".slip-bar-cursor", JSON.stringify(!is_block));
+        }
     }
 }
 
@@ -834,7 +841,6 @@ Ymacs_Buffer.newCommands({
             "Open file": () => {
                 repl.ymacs.run_lisp("READ-EVAL", false, "%::*CORE-FILES*", (files) => {
                     files = LispCons.toArray(files);
-                    files.unshift("lisp/compiler.lisp");
                     repl.cmd("minibuffer_prompt", "Open file: ");
                     repl.cmd("minibuffer_read_string", files, file => {
                         repl.cmd("find_file", file);
@@ -1167,6 +1173,10 @@ export function make_desktop(load_files = []) {
         ymacs.setColorTheme([ "ef-elea-dark" ], true);
     } else {
         ymacs.setColorTheme([ "ef-elea-light" ], true);
+    }
+    let barCursor = localStorage.getItem(".slip-bar-cursor");
+    if (barCursor === "true") {
+        ymacs.toggleBarCursor(true);
     }
     ymacs.addClass("Ymacs-hl-line");
     document.body.appendChild(ymacs.getElement());

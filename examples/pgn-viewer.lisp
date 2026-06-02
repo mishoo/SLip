@@ -447,7 +447,7 @@
 
                   ;; XXX: which one looks more readable, this:
                   (html #❰<div class='promotions ❰(if (q:move-white? (car moves)) "white" "black")❱'>\
-                            ❰(loop for move in moves collect
+                            ❰(loop for move in moves strcat
                                    #❰<div class='piece' data-move='❰move❱' \
                                           data-piece='❰move | q:move-promoted-piece | q:piece-char❱'>\
                                      </div>❱)❱\

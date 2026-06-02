@@ -103,11 +103,6 @@ import "../js/primitives.js";
 
         load_fasls(["slip-bundle.fasl"], done);
 
-        // load_fasls([ "lisp/compiler.lisp" ], function(){
-        //     let lisp_files = LispCons.toArray(LispSymbol.get("*CORE-FILES*").value);
-        //     load_fasls(lisp_files, done);
-        // });
-
         function done() {
             console.timeEnd("Boot");
             window.MACHINE = LispSymbol.get("*THREAD*", LispPackage.get("YMACS")).value.m;
