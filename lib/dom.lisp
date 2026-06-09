@@ -85,7 +85,7 @@
   "return element.replaceWith(replacement)")
 
 (defun-js replace-children (element &rest replacement)
-  "return element.replaceChildren(...LispCons.toArray(replacement))")
+  "return element.replaceChildren(...this.LispCons.toArray(replacement))")
 
 (define-simple-getter first-child)
 (define-simple-getter first-element-child)
@@ -104,7 +104,7 @@
   "return (container || document).querySelector(selector)")
 
 (defun-js query-all (container selector)
-  "return LispCons.fromArray((container || document).querySelectorAll(selector))")
+  "return this.LispCons.fromArray((container || document).querySelectorAll(selector))")
 
 (defmacro do-query ((element container selector) &body body)
   `(dolist (,element (query-all ,container ,selector))
@@ -218,7 +218,7 @@
     box.top -= rel.top;
     box.bottom -= rel.top;
   }
-  return new Values([ box.left, box.top, box.width, box.height, box.right, box.bottom ]);
+  return new this.Values([ box.left, box.top, box.width, box.height, box.right, box.bottom ]);
 ")
 
 (defun-js %style-get (element prop) "
@@ -275,12 +275,12 @@
   let handler = ev => {
     let target = ev.target;
     if (!selector) {
-      LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
+      this.LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
       return;
     }
     while (target instanceof Element) {
       if (target.matches(selector)) {
-        LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
+        this.LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
         return;
       }
       target = target.parentElement;

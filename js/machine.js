@@ -5,7 +5,7 @@ import {
 } from "./types.js";
 import { LispPrimitiveError } from "./error.js";
 import { repeat_string, pad_string } from "./utils.js";
-import { LispStack } from "./stack.js";
+import { LispStack, Values } from "./stack.js";
 
 let BASE_PACK = LispPackage.get("%");
 let KEYWORD_PACK = LispPackage.get("KEYWORD");
@@ -1208,6 +1208,15 @@ function serialize_const(val, cache, refd) {
                 return LispChar.sanitize(JSON.stringify(val));
             }
         }
+        if (typeof val === "function") {
+            let q = maybe_cached(val);
+            if (q) return q;
+            if (just_cached(val)) {
+                return `V(${val.toString()})`;
+            } else {
+                return val.toString();
+            }
+        }
         if (val + "" == "[object Object]") {
             console.error("Unsupported value in bytecode serialization", val);
             error("Unsupported value in bytecode serialization");
@@ -1520,6 +1529,15 @@ export class LispMachine {
     }
 
 }
+
+Object.assign(LispMachine.prototype, {
+    LispSymbol,
+    LispPackage,
+    LispCons,
+    LispHash,
+    LispProcess,
+    Values,
+});
 
 function frame(env, i) {
     while (i > 0) env = env.cdr, i--;

@@ -2774,20 +2774,17 @@ defp("%js-eval", true, function(m, nargs){
     checknargs(nargs, 1, 1);
     var code = m.pop();
     checktype(code, LispString);
-    var func = new Function("$machine", "LispSymbol", "LispPackage", "LispCons", "LispHash", "LispProcess",
-                            "Values",
-                            "return(" + code + ")");
-    return func(m, LispSymbol, LispPackage, LispCons, LispHash, LispProcess, Values);
+    return new Function("return(" + code + ")")();
 });
 
 defp("%js-apply", true, function(m, nargs){
-    checknargs(nargs, 3, 3);
-    var args = m.pop(), instance = m.pop(), func = m.pop();
+    checknargs(nargs, 2, 2);
+    var args = m.pop(), func = m.pop();
     if (LispList.is(args))
         args = LispCons.toArray(args);
     checktype(func, LispNativeFunction);
     checktype(args, LispVector);
-    return boxit(func.apply(instance || m, args));
+    return boxit(func.apply(m, args));
 });
 
 defp("%js-closure", false, function(m, nargs){

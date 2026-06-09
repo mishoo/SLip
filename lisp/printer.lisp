@@ -18,7 +18,7 @@
 (defconstant %to-string (%js-eval "function to_string(obj) { return obj + '' }"))
 
 (def-print (t obj)
-  (<< (%js-apply %to-string nil (vector obj))))
+  (<< (%js-apply %to-string (vector obj))))
 
 (def-print (number)
   (<< (number-string number *print-base*)))

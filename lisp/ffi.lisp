@@ -20,19 +20,15 @@
   (let* ((parsed (%:parse-lambda-list args))
          (argnames (getf parsed :names))
          (js-name (to-js-name name))
-         (sym (gensym name))
          (js-argnames (mapcar #'to-js-name argnames)))
-    `(progn
-       (defconstant ,sym
-         (%js-eval ,(format nil "function ~A (~{~A~^, ~}) { ~A }" js-name js-argnames body)))
-       (defun ,name ,args
-         (%js-apply ,sym nil (vector ,@argnames))))))
+    `(defun ,name ,args
+       (%js-apply ,(%js-eval (format nil "function ~A (~{~A~^, ~}) { ~A }"
+                                     js-name js-argnames body))
+                  (vector ,@argnames)))))
 
 (defmacro lambda-js (args body)
-  (let* ((sym (gensym))
-         (js-argnames (mapcar #'to-js-name args)))
-    `(let ((,sym (%js-eval ,(format nil "function (~{~A~^, ~}) { ~A }"
-                                    js-argnames
-                                    body))))
-       (lambda args
-         (%js-apply ,sym nil args)))))
+  (let ((js-argnames (mapcar #'to-js-name args)))
+    `(lambda args
+       (%js-apply ,(%js-eval (format nil "function (~{~A~^, ~}) { ~A }"
+                                     js-argnames body))
+                  args))))
