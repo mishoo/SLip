@@ -79,7 +79,8 @@
           compute-effective-method-function
           apply-methods apply-method
           find-generic-function ; Necessary artifact of this implementation
-          ))
+
+          native-function))
 
 (defpackage :closette
   (:use :sl))
@@ -1362,6 +1363,7 @@
 (defconstant <character>             (defclass character (t) ()))
 (defconstant <regexp>                (defclass regexp (t) ()))
 (defconstant <function>              (defclass function (t) ()))
+(defconstant <native-function>       (defclass native-function (t) ()))
 (defconstant <hash-table>            (defclass hash-table (t) ()))
 (defconstant <package>               (defclass package (t) ()))
 (defconstant <thread>                (defclass thread (t) ()))
@@ -1393,6 +1395,7 @@
     ((vectorp x)                                      <vector>)
     ((arrayp x)                                       <array>)
     ((functionp x)                                    <function>)
+    ((%:native-function-p x)                          <native-function>)
     ((regexpp x)                                      <regexp>)
     ((hash-table-p x)                                 <hash-table>)
     ((packagep x)                                     <package>)

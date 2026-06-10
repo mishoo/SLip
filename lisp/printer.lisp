@@ -31,6 +31,9 @@
     (t
      (<< "#'#:anonymous-function"))))
 
+(def-print (native-function)
+  (<< "#<native-function>"))
+
 (def-print (hash-table)
   (<< "#<HASH[" (length hash-table) "]")
   (let rec ((keys (%:as-list (hash-keys hash-table)))

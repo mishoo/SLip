@@ -55,6 +55,7 @@ const S_STRUCTURE           = LispSymbol.get("STRUCTURE");
 const S_VECTOR              = LispSymbol.get("VECTOR");
 const S_PACKAGE             = LispSymbol.get("PACKAGE");
 const S_THREAD              = LispSymbol.get("THREAD");
+const S_NATIVE_FUNCTION     = LispSymbol.get("NATIVE-FUNCTION");
 const S_INPUT_STREAM        = LispSymbol.get("INPUT-STREAM");
 const S_OUTPUT_STREAM       = LispSymbol.get("OUTPUT-STREAM");
 const S_TEXT_INPUT_STREAM   = LispSymbol.get("TEXT-INPUT-STREAM");
@@ -1346,6 +1347,11 @@ defp("functionp", false, function(m, nargs){
     return LispClosure.is(m.pop());
 });
 
+defp("native-function-p", false, function(m, nargs){
+    checknargs(nargs, 1, 1);
+    return LispNativeFunction.is(m.pop());
+});
+
 defp("vectorp", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     let arg = m.pop();
@@ -1439,6 +1445,7 @@ defp("%type-of", false, function(m, nargs){
     if (LispOutputStream.is(x)) return S_OUTPUT_STREAM;
     if (LispPackage.is(x)) return S_PACKAGE;
     if (LispProcess.is(x)) return S_THREAD;
+    if (LispNativeFunction.is(x)) return S_NATIVE_FUNCTION;
     return LispSymbol.get("T");
 });
 
