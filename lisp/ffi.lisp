@@ -1,6 +1,7 @@
 (defpackage :sl-ffi
   (:use :sl :%)
-  (:nicknames :ffi))
+  (:nicknames :ffi)
+  (:import-from :sl #:with-collectors))
 
 (in-package :sl-ffi)
 
@@ -21,7 +22,7 @@
   ;; parse-lambda-list does not generate "passed-p" names; also, we need those
   ;; in reverse order since that's how they are stored in the env frame.
   (let ((parsed (%:parse-lambda-list lambda-list)))
-    (sl::with-collectors ((names add-name nconc-names))
+    (with-collectors ((names add-name nconc-names))
       (nconc-names (getf parsed :required))
       (dolist (opt (getf parsed :optional))
         (add-name (or (caddr opt) (gensym "_")))
