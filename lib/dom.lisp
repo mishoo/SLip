@@ -27,14 +27,11 @@
      ,(format nil "return element.~A" prop)))
 
 (defmacro define-simple-accessor (name &optional (prop (%:%js-camelcase-name name)))
-  `(let ((accessor (lambda-js (element value) ,(format nil "
-  if (arguments.length === 1) return element.~A;
-  return element.~A = value;
-" prop prop))))
-     (defun ,name (element)
-       (funcall accessor element))
-     (defun (setf ,name) (value element)
-       (funcall accessor element value))))
+  `(progn
+     (defun-js ,name (element)
+       ,(format nil "return element.~A" prop))
+     (defun-js (setf ,name) (value element)
+       ,(format nil "return element.~A = value" prop))))
 
 (defun-js elementp (thing) "return thing instanceof Element")
 

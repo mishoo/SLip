@@ -2794,6 +2794,13 @@ defp("%js-apply", true, function(m, nargs){
     return boxit(func.apply(m, args));
 });
 
+defp("%js-fwd", true, function(m, nargs){
+    checknargs(nargs, 1, 1);
+    var func = m.pop();
+    checktype(func, LispNativeFunction);
+    return boxit(func.apply(m, m.env.car));
+});
+
 defp("%js-closure", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     var closure = m.pop();

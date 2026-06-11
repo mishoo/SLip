@@ -16,19 +16,35 @@
        (setf name (strcat "$" (upcase (svref it 1)))))
   name)
 
+(defun lambda-list-args (lambda-list)
+  ;; doing it this way instead of using (getf parsed :names) because
+  ;; parse-lambda-list does not generate "passed-p" names; also, we need those
+  ;; in reverse order since that's how they are stored in the env frame.
+  (let ((parsed (%:parse-lambda-list lambda-list)))
+    (sl::with-collectors ((names add-name nconc-names))
+      (nconc-names (getf parsed :required))
+      (dolist (opt (getf parsed :optional))
+        (add-name (or (caddr opt) (gensym "_")))
+        (add-name (car opt)))
+      (aif (getf parsed :rest)
+           (add-name it))
+      (dolist (key (getf parsed :key))
+        (add-name (or (caddr key) (gensym "_")))
+        (add-name (cadar key)))
+      (dolist (aux (getf parsed :aux))
+        (add-name (car aux)))
+      names)))
+
 (defmacro defun-js (name args body)
-  (let* ((parsed (%:parse-lambda-list args))
-         (argnames (getf parsed :names))
-         (js-name (to-js-name name))
+  (let* ((argnames (lambda-list-args args))
          (js-argnames (mapcar #'to-js-name argnames)))
     `(defun ,name ,args
-       (%js-apply ,(%js-eval (format nil "function ~A (~{~A~^, ~}) { ~A }"
-                                     js-name js-argnames body))
-                  (vector ,@argnames)))))
+       (%js-fwd ,(%js-eval (format nil "function (~{~A~^, ~}) { ~A }"
+                                   js-argnames body))))))
 
 (defmacro lambda-js (args body)
-  (let ((js-argnames (mapcar #'to-js-name args)))
-    `(lambda args
-       (%js-apply ,(%js-eval (format nil "function (~{~A~^, ~}) { ~A }"
-                                     js-argnames body))
-                  args))))
+  (let* ((argnames (lambda-list-args args))
+         (js-argnames (mapcar #'to-js-name argnames)))
+    `(lambda ,args
+       (%js-fwd ,(%js-eval (format nil "function (~{~A~^, ~}) { ~A }"
+                                   js-argnames body))))))
