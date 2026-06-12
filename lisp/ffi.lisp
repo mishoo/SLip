@@ -5,7 +5,7 @@
 
 (in-package :sl-ffi)
 
-(export '(defun-js lambda-js))
+(export '(defun-js lambda-js defun-js/async lambda-js/async))
 
 (defun to-js-name (name)
   (setf name (downcase (regexp-replace name #/-+/g "_")))
@@ -43,9 +43,23 @@
        (%js-fwd ,(%js-eval (format nil "function (~{~A~^, ~}) { ~A }"
                                    js-argnames body))))))
 
+(defmacro defun-js/async (name args body)
+  (let* ((argnames (lambda-list-args args))
+         (js-argnames (mapcar #'to-js-name argnames)))
+    `(defun ,name ,args
+       (%js-fwd ,(%js-eval (format nil "async function (~{~A~^, ~}) { ~A }"
+                                   js-argnames body))))))
+
 (defmacro lambda-js (args body)
   (let* ((argnames (lambda-list-args args))
          (js-argnames (mapcar #'to-js-name argnames)))
     `(lambda ,args
        (%js-fwd ,(%js-eval (format nil "function (~{~A~^, ~}) { ~A }"
+                                   js-argnames body))))))
+
+(defmacro lambda-js/async (args body)
+  (let* ((argnames (lambda-list-args args))
+         (js-argnames (mapcar #'to-js-name argnames)))
+    `(lambda ,args
+       (%js-fwd ,(%js-eval (format nil "async function (~{~A~^, ~}) { ~A }"
                                    js-argnames body))))))
