@@ -48,3 +48,13 @@ html, body {
 .Ymacs_Frame .Ymacs-frame-content .trailing-whitespace {
   text-decoration: none;
 }
+
+.Ymacs_Frame .submode {
+  /* filter: hue-rotate(90deg); */
+  /* filter: brightness(0.8); */
+  filter: saturate(60%) hue-rotate(90deg);
+
+  &[class="submode"] {
+    opacity: 0.8;
+  }
+}

@@ -1,6 +1,6 @@
 # SLip - A Lisp system in the browser
 
-    © Mihai Bazon 2012-2025
+    © Mihai Bazon 2012-2026
     https://lisperator.net/slip/
 
 ## Quick demo

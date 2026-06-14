@@ -337,7 +337,7 @@
        (funcall func (pop lst))
        (go :next))))
 
-(defun foreach-index (lst func)
+(defun foreach/index (lst func)
   (let ((index -1))
     (tagbody
      :next
@@ -606,7 +606,11 @@
              (#\| (next) (skip-multiline-comment) (read-token))
              ((#\b #\B) (next) (read-base2-number))
              ((#\o #\O) (next) (read-base8-number))
-             ((#\x #\X) (next) (read-base16-number))
+             ((#\x #\X)
+              (next)
+              (if (eq #\❰ (peek))
+                  (read-string-template)
+                  (read-base16-number)))
              ((#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\0)
               (let ((ref (parse-integer
                           (read-while (lambda (ch)
@@ -621,6 +625,11 @@
                   (otherwise (croak (strcat "Bad character after reference #" ref (peek)))))))
              (#\❰
               (read-string-template))
+             ((#\j #\J #\c #\C)
+              (let ((hint (next)))
+                (if (eq #\❰ (peek))
+                    (read-string-template)
+                    (croak "Bad syntax #" hint (peek)))))
              (otherwise (croak (strcat "Unsupported sharp syntax #" (peek))))))
 
          (ref-set (ref val)
@@ -678,12 +687,17 @@
                         (list 'qq-splice (read-token)))
                  (list 'qq-unquote (read-token)))))
 
+         (trim-end-spaces (str)
+           (regexp-replace str #/[ ]+$/ ""))
+
          (read-string-template ()
            (skip #\❰)
            (let ((args '()))
              (macrolet
-                 ((add-segment ()
+                 ((add-segment (&optional trim)
                     `(let ((str (%get-output-stream-string segment)))
+                       ,@(when trim
+                           `((setq str (trim-end-spaces str))))
                        (unless (zerop (length str))
                          (push str args)))))
                (let rec ((ch (peek))
@@ -696,6 +710,9 @@
                     (cond
                       ((%:whitespacep (peek))
                        (skip-ws))
+                      ((eq #\; (peek))
+                       (add-segment t)
+                       (skip-comment))
                       ((eq #\n (peek))
                        (next)
                        (%stream-put segment #\Newline))
@@ -2424,7 +2441,7 @@
                            (append required (list rest))
                            required))
                  (specials 0))
-             (foreach-index args
+             (foreach/index args
                (lambda (name index)
                  (when (or (%specialp name)
                            (%memq name locally-special))
@@ -2615,7 +2632,7 @@
                 (gen "MVB" (length names)))
             (with-declarations body
               (let ((specials 0))
-                (foreach-index names
+                (foreach/index names
                   (lambda (name index)
                     (when (or (%specialp name)
                               (%memq name locally-special))
@@ -2669,7 +2686,7 @@
                      (specials 0))
                 (foreach vals (lambda (val) (<< (comp val env t t))))
                 (<< (gen "LET" (length names)))
-                (foreach-index names
+                (foreach/index names
                   (lambda (name index)
                     (when (or (%specialp name)
                               (%memq name locally-special))
@@ -2962,7 +2979,7 @@
 (defcompiler ecase (&rest args)
   (apply #'compile-case args))
 
-(defconstant *core-files*
+(defparameter *core-files*
   '("lisp/compiler.lisp"
     "lisp/init.lisp"
     "lisp/array.lisp"

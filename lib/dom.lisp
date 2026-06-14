@@ -84,6 +84,9 @@
 (defun-js replace-children (element &rest replacement)
   "return element.replaceChildren(...this.LispCons.toArray(replacement))")
 
+(defun-js create-document-fragment ()
+  "return document.createDocumentFragment()")
+
 (define-simple-getter first-child)
 (define-simple-getter first-element-child)
 (define-simple-getter last-child)

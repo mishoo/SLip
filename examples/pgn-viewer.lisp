@@ -65,9 +65,9 @@
                          (promo-piece (q:move-promoted-piece move))
                          (promo-char (q:piece-char promo-piece))
                          (el (dom:from-html
-                              #❰<div class="piece fade-out" \
-                                     data-index='❰to❱' \
-                                     data-piece='❰promo-char❱'></div>❱)))
+                              #x❰<div class="piece fade-out" \
+                                      data-index='❰to❱' \
+                                      data-piece='❰promo-char❱'></div>❱)))
                     (dom:append-to el-pieces el)
                     (dom:trigger-reflow el)
                     (dom:remove-class el "fade-out")
@@ -131,7 +131,7 @@
              (dom:append-to
               el-pieces
               (dom:from-html
-               #❰<div class="piece highlight ❰classes❱" data-index='❰idx❱'></div>❱))))
+               #x❰<div class="piece highlight ❰classes❱" data-index='❰idx❱'></div>❱))))
 
          (highlight-check (g)
            (when (q:attacked? g)
@@ -285,7 +285,7 @@
               (when (dom:meta-key event)
                 (ymacs:focus-editor)))
              (t
-              (let ((btn (dom:query dlg #❰button[data-key~="❰event | dom:key❱"]❱)))
+              (let ((btn (dom:query dlg #❰button[data-key~="❰(dom:key event)❱"]❱)))
                 (when btn
                   (on-action btn event)
                   t)))))
@@ -339,9 +339,9 @@
                 (dom:remove-after (dom:closest curr "._move"))
                 (cond
                   ((q:move-white? move)
-                   (let* ((html #❰<div class='move _move'>\
-                                    ❰(move-html move san fen-before current-fen)❱\
-                                  </div>❱)
+                   (let* ((html #x❰<div class='move _move'>\
+                                     ❰(move-html move san fen-before current-fen)❱\
+                                   </div>❱)
                           (el (dom:from-html html)))
                      (dom:insert-after (dom:closest curr "._move") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))
@@ -351,13 +351,13 @@
                      (dom:insert-after (dom:closest curr "label") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))))
                (t
-                (let* ((html #❰<div class='variant _variant'>\
-                                 <div class='move _move'>\
-                                   ❰(unless (q:move-white? move)
-                                      #❰<label class='white'>..</label>❱)❱\
-                                   ❰(move-html move san fen-before current-fen)❱\
-                                 </div>\
-                               </div>❱)
+                (let* ((html #x❰<div class='variant _variant'>\
+                                  <div class='move _move'>\
+                                    ❰(unless (q:move-white? move)
+                                       #x❰<label class='white'>..</label>❱)❱\
+                                    ❰(move-html move san fen-before current-fen)❱\
+                                  </div>\
+                                </div>❱)
                        (el (dom:from-html html)))
                   (if curr
                       (dom:insert-after (dom:closest curr "._move") el)
@@ -446,21 +446,21 @@
            (let* ((q:*unicode* nil)
 
                   ;; XXX: which one looks more readable, this:
-                  (html #❰<div class='promotions ❰(if (q:move-white? (car moves)) "white" "black")❱'>\
-                            ❰(loop for move in moves strcat
-                                   #❰<div class='piece' data-move='❰move❱' \
-                                          data-piece='❰move | q:move-promoted-piece | q:piece-char❱'>\
-                                     </div>❱)❱\
-                          </div>❱)
+                  (html #x❰<div class='promotions ❰(if (q:move-white? (car moves)) "white" "black")❱'>\
+                             ❰(loop for move in moves strcat
+                                    #x❰<div class='piece' data-move='❰move❱' \
+                                            data-piece='❰move | q:move-promoted-piece | q:piece-char❱'>\
+                                       </div>❱)❱\
+                           </div>❱)
 
                   ;; XXX: or this: ?
-                  (html2 (format nil "<div class='promotions ~:[black~;white~]'>~{~
-                                        <div class='piece' data-move='~D' data-piece='~C'></div>~
-                                      ~}</div>"
-                                 (q:move-white? (car moves))
-                                 (loop for move in moves
-                                       collect move
-                                       collect (q:piece-char (q:move-promoted-piece move)))))
+                  ;; (html2 (format nil "<div class='promotions ~:[black~;white~]'>~{~
+                  ;;                       <div class='piece' data-move='~D' data-piece='~C'></div>~
+                  ;;                     ~}</div>"
+                  ;;                (q:move-white? (car moves))
+                  ;;                (loop for move in moves
+                  ;;                      collect move
+                  ;;                      collect (q:piece-char (q:move-promoted-piece move)))))
 
                   (cont (dom:from-html html)))
              (dom:append-to el-board cont)
@@ -601,9 +601,9 @@
              (t
               ;; 2.2. not found, we need to invent it.
               (setf el (dom:from-html
-                        #❰<div class="piece _morph fade-out" \
-                               data-index="❰index❱" \
-                               data-piece="❰pchar❱"></div>❱))
+                        #x❰<div class="piece _morph fade-out" \
+                                data-index="❰index❱" \
+                                data-piece="❰pchar❱"></div>❱))
               (dom:append-to el-pieces el)
               (dom:trigger-reflow el)
               (dom:remove-class el "fade-out")))))))
@@ -626,7 +626,7 @@
                         (get-header pgn "BlackElo" "?")
                         (get-header pgn "BlackRatingDiff" "")
                         (get-header pgn "Result" "*")))
-         (html #❰
+         (html #x❰
            <div class='layout'>
              <div class='cont-board'>
                <div class='board _board'>
@@ -657,14 +657,14 @@
                  (when value
                    (when (regexp-test value #/^https?:\/\//)
                      (setf value
-                           #❰<a target='_blank' href='❰value | dom:esc❱'>\
-                               ❰value | dom:esc❱\
-                             </a>❱))
+                           #x❰<a target='_blank' href='❰value | dom:esc❱'>\
+                                ❰value | dom:esc❱\
+                              </a>❱))
                    (when trans
                      (setf value (funcall trans value)))
                    (let ((el (dom:from-html
-                              #❰<span class='name'>❰label❱</span>\
-                                <span class='value'>❰value❱</span>❱)))
+                              #x❰<span class='name'>❰label❱</span>\
+                                 <span class='value'>❰value❱</span>❱)))
                      (dom:append-to info el))))))
       (add-info "Event")
       (add-info "Site")
@@ -703,19 +703,19 @@
        board
        (lambda (piece row col index)
          (declare (ignore row col))
-         (write-string #❰<div class='piece' data-index='❰index❱' \
-                              data-piece='❰piece | q:piece-char❱'></div>❱
+         (write-string #x❰<div class='piece' data-index='❰index❱' \
+                               data-piece='❰piece | q:piece-char❱'></div>❱
                        output))))))
 
 (defun move-html (move san fen-before fen-after)
-  #❰<label class='❰(if (q:move-white? move) "white" "black")❱'>\
-      <input name='move' type='radio' \
-             data-fen-before='❰fen-before❱' \
-             data-fen-after='❰fen-after❱' \
-             data-move='❰move❱' />\
-      ❰(regexp-replace san #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g
-                       #❰<span class='piece' data-piece='$&'></span>❱)❱\
-    </label>❱)
+  #x❰<label class='❰(if (q:move-white? move) "white" "black")❱'>\
+       <input name='move' type='radio' \
+              data-fen-before='❰fen-before❱' \
+              data-fen-after='❰fen-after❱' \
+              data-move='❰move❱' />\
+       ❰(regexp-replace san #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g
+                        #x❰<span class='piece' data-piece='$&'></span>❱)❱\
+     </label>❱)
 
 (defun %moves-html (moves &key (index 0))
   (with-output-to-string (out)
@@ -723,14 +723,14 @@
           (has-wrapper nil))
       (labels
           ((index (index)
-             (write-string #❰<span class='index'>❰index❱.</span>❱ out))
+             (write-string #x❰<span class='index'>❰index❱.</span>❱ out))
            (wrap ()
              (unwrap)
              (setf has-wrapper t)
-             (write-string #❰<div class='move _move'>❱ out))
+             (write-string #x❰<div class='move _move'>❱ out))
            (unwrap ()
              (when has-wrapper
-               (write-string #❰</div>❱ out)
+               (write-string #x❰</div>❱ out)
                (setf has-wrapper nil))))
         (dolist (m moves)
           (cond
@@ -749,24 +749,24 @@
                   (unless has-wrapper
                     (wrap)
                     (index index)
-                    (write-string #❰<label class='white'>..</label>❱ out))
+                    (write-string #x❰<label class='white'>..</label>❱ out))
                   (write-string (move-html move san fen-before fen-after) out)
                   (unwrap)))))
             ((eq :variant (car m))
              (unwrap)
-             (write-string #❰<div class='variant _variant'>
-                               ❰(%moves-html (cdr m)
-                                             :index (if (q:move-white? last-move)
-                                                        (1- index)
-                                                        index))❱
-                             </div>❱
+             (write-string #x❰<div class='variant _variant'>\
+                                ❰(%moves-html (cdr m)
+                                              :index (if (q:move-white? last-move)
+                                                         (1- index)
+                                                         index))❱\
+                              </div>❱
                            out))))
         (unwrap)))))
 
 (defun moves-html (pgn)
-  #❰<div class='moves-list _moves-list'>\
-      ❰(%moves-html (getf pgn :moves))❱\
-    </div>❱)
+  #x❰<div class='moves-list _moves-list'>\
+       ❰(%moves-html (getf pgn :moves))❱\
+     </div>❱)
 
 (defun test ()
   (display-game (sl-stream:open-url "examples/test.pgn")))
@@ -783,6 +783,16 @@
                              :headers '(:accept "application/x-ndjson"))))
     (loop for line = (read-line in nil)
           while line do (format t "~A~%" line))))
+
+(defun lichess-load-many (&key (user "vlbz") (max 20))
+  (let ((in
+         (sl-stream:open-url (format nil "https://lichess.org/api/games/user/~A?max=~D&moves=0" user max)
+                             :headers '(:accept "application/x-ndjson"))))
+    (loop for line = (read-line in nil)
+          while line
+          for data = (%:json-parse line)
+          for id = (gethash "id" data)
+          do (lichess-game id))))
 
 (defun lichess-list-user-games (&key (user "vlbz") (count 20))
   (let* ((cont (dom:from-html "<div class='game-list'></div>"))

@@ -6,7 +6,7 @@ import { LispCons } from "../js/list.js";
 import { LispSymbol, LispProcess } from "../js/types.js";
 import { Ymacs, Ymacs_Keymap, Ymacs_Buffer,
          Ymacs_Interactive, Ymacs_Tokenizer,
-         Ymacs_Lang_Lisp,
+         Ymacs_Lang_Lisp, Ymacs_BaseLang,
          Ymacs_Exception } from
 //"../../ymacs/src/index.js";
 "./ymacs/ymacs.mjs";
@@ -63,9 +63,13 @@ function webdav_save(filename, content, cont) {
 
 const EMBEDDED_EXP = {};
 
+class Sublang_String extends Ymacs_BaseLang {
+    read() {
+        this.t("string");
+    }
+}
+
 class Lang_SLip extends Ymacs_Lang_Lisp {
-    _mode = this;
-    _html = this._tok.getLanguage("html");
     OPEN_PAREN = {
         "(" : ")",
         "{" : "}",
@@ -81,42 +85,87 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
 
     constructor(...args) {
         super(...args);
-        // this._html._defaultToken = "string";
+        this._plain = new Sublang_String({
+            stream: this._tok.stream,
+            tok: this._tok
+        });
+        this._mode = new LispCons(this, false);
+        this._html = this._tok.getLanguage("html", { addClass: "submode" });
+        this._css = this._tok.getLanguage("css", { addClass: "submode" });
+        this._js = this._tok.getLanguage("js", { addClass: "submode" });
+        Object.assign(this._html.OVERRIDE_VARS, {
+            syntax_comment_multi: null,
+            syntax_comment_line: {
+                rx: /[^\S\r\n]*\\;+ ?/ygu,
+                ch: "\\;"
+            },
+        });
     }
 
     get passedParens() {
         return [
             ...super.passedParens,
             ...this._html.passedParens,
+            ...this._css.passedParens,
+            ...this._js.passedParens,
+            ...this._plain.passedParens,
         ];
+    }
+
+    mode() {
+        return this._mode.car;
+    }
+
+    upperMode() {
+        return this._mode.cdr?.car;
+    }
+
+    pushMode(m) {
+        this._mode = new LispCons(m, this._mode);
+    }
+
+    popMode() {
+        if (this._mode.cdr) {
+            this._mode = this._mode.cdr;
+        }
     }
 
     copy() {
         let _super = super.copy();
         let _html = this._html.copy();
+        let _css = this._css.copy();
+        let _js = this._js.copy();
+        let _plain = this._plain.copy();
         let _mode = this._mode;
         return () => {
             let self = _super();
             self._html = _html();
+            self._css = _css();
+            self._js = _js();
+            self._plain = _plain();
             self._mode = _mode;
             return self;
         };
     }
 
     readCustom() {
-        if (this._mode === this) {
-            let s = this._stream;
-            if (s.lookingAt("#❰")) {
-                this.pushInParen("#❰", "string-starter");
-                this._mode = this._html;
+        if (this.mode() === this) {
+            let s = this._stream, m;
+            if ((m = s.lookingAt(/^#[jxc]?❰/i))) {
+                let hint = m[0][1].toUpperCase();
+                this.pushInParen(m[0], "string-starter");
+                this.pushMode(hint === "X" ? this._html
+                              : hint === "J" ? this._js
+                              : hint === "C" ? this._css
+                              : this._plain);
                 return true;
             }
             if (s.lookingAt("❱")) {
-                this._html.popInParen("❰", 1, "negation");
+                this.popInParen("❰", 1, "negation");
                 if (this._formStack.cdr.car === EMBEDDED_EXP) {
                     this._formLen = this.popFormStack();
                     this.popFormStack();
-                    this._mode = this._html;
+                    this.popMode();
                 }
                 return true;
             }
@@ -128,48 +177,52 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
             }
             return super.readCustom();
         }
-        return this._html.readCustom();
+        return this.mode().readCustom();
     }
 
     next() {
         let s = this._stream, m;
-        if (this._mode === this._html) {
-            if (s.lookingAt("\\")) {
-                this._html.t("negation");
-                if ((m = s.lookingAt(this.WHITESPACE))) {
-                    s.col += m[0].length;
-                } else if ((m = s.lookingAt(/^[n]/))) {
-                    this._html.t("negation", m[0].length);
+        if (this.mode() !== this) {
+            if (s.lookingAt("\\;")) {
+                this.mode().readCommentLine(/^\\;+/);
+                return;
+            } else if (s.lookingAt("\\")) {
+                this.t("negation");
+                if ((m = s.lookingAt(/^[n]/))) {
+                    this.t("negation", m[0].length);
+                } else if ((m = s.lookingAt(/^;.*/))) {
+                    this.t("comment", m[0].length);
                 } else {
-                    return this._html.next();
+                    this.mode().next();
                 }
                 return;
             }
             if (s.lookingAt("❱")) {
-                this.popInParen("#❰", 1, "string-stopper");
-                this._mode = this;
+                this.popInParen(/^#[jxc]?❰$/i, 1, "string-stopper");
+                this.popMode();
                 return;
             }
             if (s.lookingAt("❰")) {
-                this._html.pushInParen("❰", "negation");
+                this.pushInParen("❰", "negation");
                 this.pushFormStack(EMBEDDED_EXP);
                 this.pushFormStack(this._formLen);
                 this._formLen = 0;
-                this._mode = this;
+                this.pushMode(this);
                 return;
             }
         }
-        this._mode === this ? super.next() : this._mode.next();
+        this.mode() === this ? super.next() : this.mode().next();
     }
 
     indentation() {
-        if (this._mode === this) {
+        if (this.mode() === this) {
             if (this._formStack.cdr.car === EMBEDDED_EXP) {
-                return this._html._inParens.car.c1 + this.indent_level();
+                let c1 = this._inParens?.car?.c1;
+                if (c1 != null) return c1 + this.indent_level();
             }
             return super.indentation();
         } else {
-            return this._mode.indentation();
+            return this.mode().indentation();
         }
     }
 }

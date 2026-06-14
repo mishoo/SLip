@@ -31,8 +31,8 @@
     (t
      (<< "#'#:anonymous-function"))))
 
-(def-print (native-function)
-  (<< "#<native-function>"))
+(def-print (native-function obj)
+  (<< (%:%dump obj)))
 
 (def-print (hash-table)
   (<< "#<HASH[" (length hash-table) "]")
@@ -90,7 +90,7 @@
            (slots (structure-slots def)))
       (<< "#S(")
       (print-object name out)
-      (foreach-index slots (lambda (slot index)
+      (foreach/index slots (lambda (slot index)
                              (<< " ")
                              (print-object (intern (strcat (getf slot :name)) "KEYWORD") out)
                              (<< " ")

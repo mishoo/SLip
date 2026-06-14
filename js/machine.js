@@ -972,6 +972,9 @@ function dump(thing, dumped = new Map()) {
         if (Array.isArray(thing)) {
             return ret + `#(${thing.map(idump).join(" ")})`;
         }
+        if (typeof thing === "function") {
+            return "#j❰" + thing.toString().replace(/[❰❱]/g, "\\&$") + "❱";
+        }
         return String(thing);
     }(thing);
 }
