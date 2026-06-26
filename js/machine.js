@@ -1569,31 +1569,44 @@ function error(msg) {
 }
 
 let OP_RUN = [
-    /*OP.NOP*/ () => {},
-    /*OP.LVAR*/ (m) => {
+    /*OP.NOP*/
+    () => {},
+
+    /*OP.LVAR*/
+    (m) => {
         let i = m.code[m.pc++];
         let j = m.code[m.pc++];
         m.push(frame(m.env, i)[j]);
     },
-    /*OP.LSET*/ (m) => {
+
+    /*OP.LSET*/
+    (m) => {
         let i = m.code[m.pc++];
         let j = m.code[m.pc++];
         frame(m.env, i)[j] = m.top();
     },
-    /*OP.GVAR*/ (m) => {
+
+    /*OP.GVAR*/
+    (m) => {
         let name = m.code[m.pc++];
         m.push(m.gvar(name));
     },
-    /*OP.GSET*/ (m) => {
+
+    /*OP.GSET*/
+    (m) => {
         let name = m.code[m.pc++];
         m.gset(name, m.top());
     },
-    /*OP.BIND*/ (m) => {
+
+    /*OP.BIND*/
+    (m) => {
         let name = m.code[m.pc++];
         let i = m.code[m.pc++];
         m.bind(name, i);
     },
-    /*OP.FGVAR*/ (m) => {
+
+    /*OP.FGVAR*/
+    (m) => {
         let name = m.code[m.pc++];
         let f = name.function;
         if (!f) {
@@ -1602,30 +1615,44 @@ let OP_RUN = [
         }
         m.push(f);
     },
-    /*OP.FGSET*/ (m) => {
+
+    /*OP.FGSET*/
+    (m) => {
         let name = m.code[m.pc++];
         name.function = m.top();
     },
-    /*OP.POP*/ (m) => {
+
+    /*OP.POP*/
+    (m) => {
         --m.stack.sp;
     },
-    /*OP.CONST*/ (m) => {
+
+    /*OP.CONST*/
+    (m) => {
         let val = m.code[m.pc++];
         m.push(val);
     },
-    /*OP.JUMP*/ (m) => {
+
+    /*OP.JUMP*/
+    (m) => {
         let addr = m.code[m.pc++];
         m.pc = addr;
     },
-    /*OP.TJUMP*/ (m) => {
+
+    /*OP.TJUMP*/
+    (m) => {
         let addr = m.code[m.pc++];
         if (m.pop() !== false) m.pc = addr;
     },
-    /*OP.FJUMP*/ (m) => {
+
+    /*OP.FJUMP*/
+    (m) => {
         let addr = m.code[m.pc++];
         if (m.pop() === false) m.pc = addr;
     },
-    /*OP.BLOCK*/ (m) => {
+
+    /*OP.BLOCK*/
+    (m) => {
         // this is moderately tricky: we can't do
         //   m.env = new LispCons([ new LispLongRet(m) ], m.env);
         // I'll let you figure out why.
@@ -1633,22 +1660,30 @@ let OP_RUN = [
         m.env = new LispCons(frame, m.env);
         frame[0] = new LispLongRet(m);
     },
-    /*OP.LJUMP*/ (m) => {
+
+    /*OP.LJUMP*/
+    (m) => {
         let addr = m.code[m.pc++];
         let fr = m.code[m.pc++];
         frame(m.env, fr)[0].run(m, addr);
     },
-    /*OP.LRET*/ (m) => {
+
+    /*OP.LRET*/
+    (m) => {
         let addr = m.code[m.pc++];
         let fr = m.code[m.pc++];
         let retval = m.stack.pop_ret();
         let bret = frame(m.env, fr)[0];
         bret.run(m, addr, retval);
     },
-    /*OP.NOT*/ (m) => {
+
+    /*OP.NOT*/
+    (m) => {
         m.push(m.pop() === false);
     },
-    /*OP.SETCC*/ (m) => {
+
+    /*OP.SETCC*/
+    (m) => {
         let retval = m.n_args === 0 ? false
             : m.n_args === 1 ? m.stack.pop_ret()
             : error(`Too many arguments in continuation call (${m.n_args})`);
@@ -1659,17 +1694,23 @@ let OP_RUN = [
         // call/cc was returing to.
         m.stack.pop().run(m, retval);
     },
-    /*OP.SAVE*/ (m) => {
+
+    /*OP.SAVE*/
+    (m) => {
         let addr = m.code[m.pc++];
         m.push(m.mkret(addr));
     },
-    /*OP.RET*/ (m) => {
+
+    /*OP.RET*/
+    (m) => {
         // using m.stack directly, rather than m.pop, since we'd like
         // to keep multiple values around for the caller.
         let retval = m.stack.pop_ret();
         m.stack.pop().run(m, retval);
     },
-    /*OP.CALL*/ (m) => {
+
+    /*OP.CALL*/
+    (m) => {
         let count = m.code[m.pc++];
         let arg = m.pop();
         let closure = arg instanceof LispSymbol ? arg.function : arg;
@@ -1681,26 +1722,36 @@ let OP_RUN = [
         m.pc = 0;
         m.f = closure;
     },
-    /*OP.UPOPEN*/ (m) => {
+
+    /*OP.UPOPEN*/
+    (m) => {
         let addr = m.code[m.pc++];
         let c = new LispCleanup(m, addr);
         m.dynpush(c);
     },
-    /*OP.UPEXIT*/ (m) => {
+
+    /*OP.UPEXIT*/
+    (m) => {
         // no need to run it, we're already in
         // the right place.  just discard.
         m.denv = m.denv.cdr;
         m.push(() => {});
     },
-    /*OP.UPCLOSE*/ (m) => {
+
+    /*OP.UPCLOSE*/
+    (m) => {
         m.pop()();
     },
-    /*OP.CATCH*/ (m) => {
+
+    /*OP.CATCH*/
+    (m) => {
         let addr = m.code[m.pc++];
         let c = new LispCatch(m, addr, m.pop());
         m.dynpush(c);
     },
-    /*OP.THROW*/ (m) => {
+
+    /*OP.THROW*/
+    (m) => {
         let val = m.stack.pop_ret();
         let tag = m.pop();
         let p = m.denv;
@@ -1714,11 +1765,15 @@ let OP_RUN = [
         }
         error("CATCH tag not found " + dump(tag));
     },
-    /*OP.LET*/ (m) => {
+
+    /*OP.LET*/
+    (m) => {
         let count = m.code[m.pc++];
         m.env = new LispCons(m.pop_frame(count), m.env);
     },
-    /*OP.ARGS*/ (m) => {
+
+    /*OP.ARGS*/
+    (m) => {
         let count = m.code[m.pc++];
         if (count !== m.n_args) {
             console.error(m.f);
@@ -1726,7 +1781,9 @@ let OP_RUN = [
         }
         if (count) m.env = new LispCons(m.pop_frame(count), m.env);
     },
-    /*OP.ARG_*/ (m) => {
+
+    /*OP.ARG_*/
+    (m) => {
         let count = m.code[m.pc++];
         let passed = m.n_args;
         if (passed < count) {
@@ -1739,29 +1796,41 @@ let OP_RUN = [
         frame.push(p);
         m.env = new LispCons(frame, m.env);
     },
-    /*OP.FRAME*/ (m) => {
+
+    /*OP.FRAME*/
+    (m) => {
         m.env = new LispCons([], m.env);
     },
-    /*OP.VAR*/ (m) => {
+
+    /*OP.VAR*/
+    (m) => {
         m.env.car.push(m.pop());
     },
-    /*OP.VARS*/ (m) => {
+
+    /*OP.VARS*/
+    (m) => {
         let count = m.code[m.pc++];
         let a = m.env.car, n = a.length;
         while (--count >= 0) a[n + count] = m.pop();
     },
-    /*OP.UNFR*/ (m) => {
+
+    /*OP.UNFR*/
+    (m) => {
         let lex = m.code[m.pc++];
         let spec = m.code[m.pc++];
         if (lex) m.env = rewind(m.env, lex);
         if (spec) m.denv = rewind(m.denv, spec);
     },
-    /*OP.FN*/ (m) => {
+
+    /*OP.FN*/
+    (m) => {
         let code = m.code[m.pc++];
         let name = m.code[m.pc++];
         m.push(new LispClosure(code, name, m.env));
     },
-    /*OP.PRIM*/ (m) => {
+
+    /*OP.PRIM*/
+    (m) => {
         let name = m.code[m.pc++];
         let nargs = m.code[m.pc++];
         if (nargs === -1) nargs = m.n_args;
@@ -1772,122 +1841,196 @@ let OP_RUN = [
             m.push(ret);
         }
     },
-    /*OP.NIL*/ (m) => {
+
+    /*OP.NIL*/
+    (m) => {
         m.push(false);
     },
-    /*OP.T*/ (m) => {
+
+    /*OP.T*/
+    (m) => {
         m.push(true);
     },
-    /*OP.CONS*/ (m) => {
+
+    /*OP.CONS*/
+    (m) => {
         let b = m.pop(), a = m.pop();
         m.push(new LispCons(a, b));
     },
-    /*OP.LIST*/ (m) => {
+
+    /*OP.LIST*/
+    (m) => {
         let count = m.code[m.pc++];
         let p = false, n = count;
         while (n-- > 0) p = new LispCons(m.pop(), p);
         m.push(p);
     },
-    /*OP.LIST_*/ (m) => {
+
+    /*OP.LIST_*/
+    (m) => {
         let count = m.code[m.pc++];
         let p = m.pop(), n = count;
         while (--n > 0) p = new LispCons(m.pop(), p);
         m.push(p);
     },
-    /*OP.CC*/ (m) => {
+
+    /*OP.CC*/
+    (m) => {
         m.push(new LispClosure(CC_CODE, false, m.mkcont()));
     },
-    /*OP.CAR*/ (m) => {
+
+    /*OP.CAR*/
+    (m) => {
         m.push(LispCons.car(m.pop()));
     },
-    /*OP.CDR*/ (m) => {
+
+    /*OP.CDR*/
+    (m) => {
         m.push(LispCons.cdr(m.pop()));
     },
-    /*OP.CAAR*/ (m) => {
+
+    /*OP.CAAR*/
+    (m) => {
         m.push(LispCons.caar(m.pop()));
     },
-    /*OP.CADR*/ (m) => {
+
+    /*OP.CADR*/
+    (m) => {
         m.push(LispCons.cadr(m.pop()));
     },
-    /*OP.CDAR*/ (m) => {
+
+    /*OP.CDAR*/
+    (m) => {
         m.push(LispCons.cdar(m.pop()));
     },
-    /*OP.CDDR*/ (m) => {
+
+    /*OP.CDDR*/
+    (m) => {
         m.push(LispCons.cddr(m.pop()));
     },
-    /*OP.CAAAR*/ (m) => {
+
+    /*OP.CAAAR*/
+    (m) => {
         m.push(LispCons.caaar(m.pop()));
     },
-    /*OP.CAADR*/ (m) => {
+
+    /*OP.CAADR*/
+    (m) => {
         m.push(LispCons.caadr(m.pop()));
     },
-    /*OP.CADAR*/ (m) => {
+
+    /*OP.CADAR*/
+    (m) => {
         m.push(LispCons.cadar(m.pop()));
     },
-    /*OP.CADDR*/ (m) => {
+
+    /*OP.CADDR*/
+    (m) => {
         m.push(LispCons.caddr(m.pop()));
     },
-    /*OP.CDAAR*/ (m) => {
+
+    /*OP.CDAAR*/
+    (m) => {
         m.push(LispCons.cdaar(m.pop()));
     },
-    /*OP.CDADR*/ (m) => {
+
+    /*OP.CDADR*/
+    (m) => {
         m.push(LispCons.cdadr(m.pop()));
     },
-    /*OP.CDDAR*/ (m) => {
+
+    /*OP.CDDAR*/
+    (m) => {
         m.push(LispCons.cddar(m.pop()));
     },
-    /*OP.CDDDR*/ (m) => {
+
+    /*OP.CDDDR*/
+    (m) => {
         m.push(LispCons.cdddr(m.pop()));
     },
-    /*OP.CAAAAR*/ (m) => {
+
+    /*OP.CAAAAR*/
+    (m) => {
         m.push(LispCons.caaaar(m.pop()));
     },
-    /*OP.CAAADR*/ (m) => {
+
+    /*OP.CAAADR*/
+    (m) => {
         m.push(LispCons.caaadr(m.pop()));
     },
-    /*OP.CAADAR*/ (m) => {
+
+    /*OP.CAADAR*/
+    (m) => {
         m.push(LispCons.caadar(m.pop()));
     },
-    /*OP.CAADDR*/ (m) => {
+
+    /*OP.CAADDR*/
+    (m) => {
         m.push(LispCons.caaddr(m.pop()));
     },
-    /*OP.CADAAR*/ (m) => {
+
+    /*OP.CADAAR*/
+    (m) => {
         m.push(LispCons.cadaar(m.pop()));
     },
-    /*OP.CADADR*/ (m) => {
+
+    /*OP.CADADR*/
+    (m) => {
         m.push(LispCons.cadadr(m.pop()));
     },
-    /*OP.CADDAR*/ (m) => {
+
+    /*OP.CADDAR*/
+    (m) => {
         m.push(LispCons.caddar(m.pop()));
     },
-    /*OP.CADDDR*/ (m) => {
+
+    /*OP.CADDDR*/
+    (m) => {
         m.push(LispCons.cadddr(m.pop()));
     },
-    /*OP.CDAAAR*/ (m) => {
+
+    /*OP.CDAAAR*/
+    (m) => {
         m.push(LispCons.cdaaar(m.pop()));
     },
-    /*OP.CDAADR*/ (m) => {
+
+    /*OP.CDAADR*/
+    (m) => {
         m.push(LispCons.cdaadr(m.pop()));
     },
-    /*OP.CDADAR*/ (m) => {
+
+    /*OP.CDADAR*/
+    (m) => {
         m.push(LispCons.cdadar(m.pop()));
     },
-    /*OP.CDADDR*/ (m) => {
+
+    /*OP.CDADDR*/
+    (m) => {
         m.push(LispCons.cdaddr(m.pop()));
     },
-    /*OP.CDDAAR*/ (m) => {
+
+    /*OP.CDDAAR*/
+    (m) => {
         m.push(LispCons.cddaar(m.pop()));
     },
-    /*OP.CDDADR*/ (m) => {
+
+    /*OP.CDDADR*/
+    (m) => {
         m.push(LispCons.cddadr(m.pop()));
     },
-    /*OP.CDDDAR*/ (m) => {
+
+    /*OP.CDDDAR*/
+    (m) => {
         m.push(LispCons.cdddar(m.pop()));
     },
-    /*OP.CDDDDR*/ (m) => {
+
+    /*OP.CDDDDR*/
+    (m) => {
         m.push(LispCons.cddddr(m.pop()));
     },
-    /*OP.PROGV*/ (m) => {
+
+    /*OP.PROGV*/
+    (m) => {
         let values = m.pop(), count = 0, frame = [];
         for (let names = m.pop(); names !== false; names = LispCons.cdr(names), count++) {
             let name = LispCons.car(names);
@@ -1900,16 +2043,22 @@ let OP_RUN = [
         }
         m.dynpush(frame);
     },
-    /*OP.NULLS*/ (m) => {
+
+    /*OP.NULLS*/
+    (m) => {
         let n = m.code[m.pc++];
         while (n > 0) m.env.car.push(false), --n;
     },
-    /*OP.LSETPS*/ (m) => {
+
+    /*OP.LSETPS*/
+    (m) => {
         let i = m.code[m.pc++];
         let j = m.code[m.pc++];
         frame(m.env, i)[j] = m.pop();
     },
-    /*OP.XARGS*/ (m) => {
+
+    /*OP.XARGS*/
+    (m) => {
         let required = m.code[m.pc++];
         let optional = m.code[m.pc++];
         let rest = m.code[m.pc++];
@@ -1973,7 +2122,9 @@ let OP_RUN = [
         }
         m.env = new LispCons(frame, m.env);
     },
-    /*OP.LPOP*/ (m) => {
+
+    /*OP.LPOP*/
+    (m) => {
         let i = m.code[m.pc++];
         let j = m.code[m.pc++];
         let fr = frame(m.env, i);
@@ -1987,10 +2138,14 @@ let OP_RUN = [
             error(`Expecting cons cell in LPOP`);
         }
     },
-    /*OP.EQ*/ (m) => {
+
+    /*OP.EQ*/
+    (m) => {
         m.push(eq(m.pop(), m.pop()));
     },
-    /*OP.GLPOP*/ (m) => {
+
+    /*OP.GLPOP*/
+    (m) => {
         let sym = m.code[m.pc++];
         let binding = m.find_dvar(sym);
         let lst = want_bound(sym, binding.value);
@@ -2003,7 +2158,9 @@ let OP_RUN = [
             error(`Expecting cons cell in GLPOP`);
         }
     },
-    /*OP.TJUMPK*/ (m) => {
+
+    /*OP.TJUMPK*/
+    (m) => {
         let addr = m.code[m.pc++];
         if (m.top() === false) {
             --m.stack.sp;
@@ -2011,14 +2168,18 @@ let OP_RUN = [
             m.pc = addr;
         }
     },
-    /*OP.FJUMPK*/ (m) => {
+
+    /*OP.FJUMPK*/
+    (m) => {
         let addr = m.code[m.pc++];
         if (m.top() === false) {
             --m.stack.sp;
             m.pc = addr;
         }
     },
-    /*OP.VALUES*/ (m) => {
+
+    /*OP.VALUES*/
+    (m) => {
         let nargs = m.code[m.pc++];
         if (nargs === 1) {
             m.top();            // converts to one_value
@@ -2026,53 +2187,83 @@ let OP_RUN = [
             m.stack.set_values(nargs);
         }
     },
-    /*OP.MVB*/ (m) => {
+
+    /*OP.MVB*/
+    (m) => {
         let n = m.code[m.pc++];
         let frame = m.stack.pop_values();
         m.env = new LispCons(frame, m.env);
         while (frame.length < n) frame.push(false);
         frame.length = n;
     },
-    /*OP.POPBACK*/ (m) => {
+
+    /*OP.POPBACK*/
+    (m) => {
         // XXX: unused.
     },
-    /*OP.ADD*/ (m) => {
+
+    /*OP.ADD*/
+    (m) => {
         m.push(m.pop_number() + m.pop_number());
     },
-    /*OP.SUB*/ (m) => {
+
+    /*OP.SUB*/
+    (m) => {
         m.push(-m.pop_number() + m.pop_number());
     },
-    /*OP.INC*/ (m) => {
+
+    /*OP.INC*/
+    (m) => {
         m.push(m.pop_number() + 1);
     },
-    /*OP.DEC*/ (m) => {
+
+    /*OP.DEC*/
+    (m) => {
         m.push(m.pop_number() - 1);
     },
-    /*OP.LT*/ (m) => {
+
+    /*OP.LT*/
+    (m) => {
         m.push(m.pop_number() > m.pop_number());
     },
-    /*OP.LTE*/ (m) => {
+
+    /*OP.LTE*/
+    (m) => {
         m.push(m.pop_number() >= m.pop_number());
     },
-    /*OP.GT*/ (m) => {
+
+    /*OP.GT*/
+    (m) => {
         m.push(m.pop_number() < m.pop_number());
     },
-    /*OP.GTE*/ (m) => {
+
+    /*OP.GTE*/
+    (m) => {
         m.push(m.pop_number() <= m.pop_number());
     },
-    /*OP.NUMEQ*/ (m) => {
+
+    /*OP.NUMEQ*/
+    (m) => {
         m.push(m.pop_number() === m.pop_number());
     },
-    /*OP.NUMNEQ*/ (m) => {
+
+    /*OP.NUMNEQ*/
+    (m) => {
         m.push(m.pop_number() !== m.pop_number());
     },
-    /*OP.PLUSP*/ (m) => {
+
+    /*OP.PLUSP*/
+    (m) => {
         m.push(m.pop_number() > 0);
     },
-    /*OP.MINUSP*/ (m) => {
+
+    /*OP.MINUSP*/
+    (m) => {
         m.push(m.pop_number() < 0);
     },
-    /*OP.APPLY*/ (m) => {
+
+    /*OP.APPLY*/
+    (m) => {
         let count = m.code[m.pc++];
         let arg = m.pop();
         let closure = arg instanceof LispSymbol ? arg.function : arg;
@@ -2090,7 +2281,9 @@ let OP_RUN = [
         m.pc = 0;
         m.f = closure;
     },
-    /*OP.NARGS*/ (m) => {
+
+    /*OP.NARGS*/
+    (m) => {
         let count = m.code[m.pc++];
         if (count < 0) {
             count = -count - 1;
@@ -2103,49 +2296,67 @@ let OP_RUN = [
         }
         m.n_args = count;
     },
-    /*OP.BAND*/ (m) => {
+
+    /*OP.BAND*/
+    (m) => {
         let num2 = m.pop_integer();
         let num1 = m.pop_integer();
         m.push(num1 & num2);
     },
-    /*OP.BIOR*/ (m) => {
+
+    /*OP.BIOR*/
+    (m) => {
         let num2 = m.pop_integer();
         let num1 = m.pop_integer();
         m.push(num1 | num2);
     },
-    /*OP.BXOR*/ (m) => {
+
+    /*OP.BXOR*/
+    (m) => {
         let num2 = m.pop_integer();
         let num1 = m.pop_integer();
         m.push(num1 ^ num2);
     },
-    /*OP.BASH*/ (m) => {
+
+    /*OP.BASH*/
+    (m) => {
         let num2 = m.pop_integer();
         let num1 = m.pop_integer();
         m.push(num2 < 0 ? (num1 >> -num2) :
                num2 > 0 ? (num1 << num2) :
                num1);
     },
-    /*OP.BCNT*/ (m) => {
+
+    /*OP.BCNT*/
+    (m) => {
         let num = m.pop_integer(), count = 0;
         while (num) num &= num - 1, ++count;
         m.push(count);
     },
-    /*OP.BNOT*/ (m) => {
+
+    /*OP.BNOT*/
+    (m) => {
         m.push(~m.pop_integer());
     },
-    /*OP.LDB*/ (m) => {
+
+    /*OP.LDB*/
+    (m) => {
         let shift = m.code[m.pc++];
         let mask = m.code[m.pc++];
         m.push((m.pop_integer() >> shift) & mask);
     },
-    /*OP.DPB*/ (m) => {
+
+    /*OP.DPB*/
+    (m) => {
         let shift = m.code[m.pc++];
         let mask = m.code[m.pc++];
         let integer = m.pop_integer();
         let newbyte = m.pop_integer();
         m.push((integer & ~(mask << shift)) | ((newbyte & mask) << shift));
     },
-    /*OP.CASE*/ (m) => {
+
+    /*OP.CASE*/
+    (m) => {
         let jumptable = m.code[m.pc++];
         let cases = m.pop();
         let value = m.pop();
@@ -2156,6 +2367,7 @@ let OP_RUN = [
         }
         m.pc = jumptable[idx];
     },
+
 ];
 
 function vmrun(m) {
