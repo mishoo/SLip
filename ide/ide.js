@@ -231,6 +231,9 @@ Ymacs_Tokenizer.define("sl_lisp", (stream, tok, options = {}) =>
     new Lang_SLip({ stream, tok, sl_mode: true, ...options }));
 
 class Repl_Tokenizer extends Lang_SLip {
+    forgetState() {
+        super.forgetState({ leaveParens: true });
+    }
     copy() {
         let s = this._stream;
         let buffer = s.buffer;
