@@ -619,13 +619,13 @@
 (defun make-layout (pgn)
   (let* ((game (getf pgn :game))
          (title (format nil "<div><b>~A</b> [~A~A] - <b>~A</b> [~A~A] (~A)</div>"
-                        (get-header pgn "White" "White")
-                        (get-header pgn "WhiteElo" "?")
-                        (get-header pgn "WhiteRatingDiff" "")
-                        (get-header pgn "Black" "Black")
-                        (get-header pgn "BlackElo" "?")
-                        (get-header pgn "BlackRatingDiff" "")
-                        (get-header pgn "Result" "*")))
+                        (dom:esc (get-header pgn "White" "White"))
+                        (dom:esc (get-header pgn "WhiteElo" "?"))
+                        (dom:esc (get-header pgn "WhiteRatingDiff" ""))
+                        (dom:esc (get-header pgn "Black" "Black"))
+                        (dom:esc (get-header pgn "BlackElo" "?"))
+                        (dom:esc (get-header pgn "BlackRatingDiff" ""))
+                        (dom:esc (get-header pgn "Result" "*"))))
          (html #x❰
            <div class='layout'>
              <div class='cont-board'>

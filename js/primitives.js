@@ -185,7 +185,7 @@ function as_string(thing) {
     if (LispPackage.is(thing)) return thing.name;
     if (LispVector.is(thing)) return thing.map(as_string).join("");
     if (LispCons.is(thing)) return LispCons.toArray(thing).map(as_string).join("");
-    if (Number.isInteger(thing)) return String(thing);
+    if (typeof thing === "number") return String(thing);
     error("STRING: cannot coerce given object to string");
 };
 

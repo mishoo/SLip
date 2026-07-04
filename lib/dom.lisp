@@ -369,7 +369,12 @@
   "dlg._ymacs_object.close()")
 
 (defun esc (str)
-  (%:%html-escape str))
+  (when str
+    (%:%html-escape str)))
 
-(define-compiler-macro esc (str)
-  `(%:%html-escape ,str))
+(define-compiler-macro esc (&whole form str)
+  (cond
+    ((%:safe-atom-p str)
+     `(when ,str
+        (%:%html-escape ,str)))
+    (t form)))
