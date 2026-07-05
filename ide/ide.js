@@ -130,6 +130,15 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
         }
     }
 
+    forgetState(opts) {
+        this._plain.forgetState(opts);
+        this._html.forgetState(opts);
+        this._js.forgetState(opts);
+        this._css.forgetState(opts);
+        super.forgetState(opts);
+        this._mode = new LispCons(this, false);
+    }
+
     copy() {
         let _super = super.copy();
         let _html = this._html.copy();
