@@ -65,7 +65,7 @@ import "../js/primitives.js";
                 stream.onData = (_, str) => {
                     let txt = document.createTextNode(str);
                     document.body.appendChild(txt);
-                    window.scrollTo(0, document.body.scrollHeight);
+                    window.scrollTo(0, Number.MAX_SAFE_INTEGER);
                 };
             });
             let proc = new LispProcess(machine, LispSymbol.get("RECOMPILE-EVERYTHING").function);
@@ -75,7 +75,7 @@ import "../js/primitives.js";
                     let el = document.createElement("div");
                     el.innerHTML = `<span style='color: green; font-weight: bold;'>That took ${(t2 - t1).toFixed(2)}ms.<br/>Press ENTER to reload, T to run tests.</span>`;
                     document.body.appendChild(el);
-                    window.scrollTo(0, document.body.scrollHeight);
+                    window.scrollTo(0, Number.MAX_SAFE_INTEGER);
                     document.addEventListener("keydown", ev => {
                         if (ev.key == "Enter") {
                             window.location.replace(document.referrer);

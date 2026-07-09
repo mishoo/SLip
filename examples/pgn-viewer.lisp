@@ -127,11 +127,12 @@
                                "target")))
 
          (highlight-fields (indexes classes)
-           (dolist (idx indexes)
-             (dom:append-to
-              el-pieces
-              (dom:from-html
-               #x❰<div class="piece highlight ❰classes❱" data-index='❰idx❱'></div>❱))))
+           (dom:append-to
+            el-pieces
+            (dom:from-html
+             (loop for idx in indexes strcat
+                   #x❰<div class="piece highlight ❰classes❱"
+                           data-index='❰idx❱'></div>❱))))
 
          (highlight-check (g)
            (when (q:attacked? g)

@@ -561,7 +561,8 @@
           (funcall (apply expander (cdr form)) value))
          ((symbolp expander)
           `(,expander ,@(cdr form) ,value))
-         ((error (strcat "Unknown SETF expander for " (car place) ": " expander))))))
+         (t
+          (error (strcat "Unknown SETF expander for " (car place) ": " expander))))))
     ((symbolp place)
      `(setq ,place ,value))
     (t (error "Unsupported SETF syntax"))))

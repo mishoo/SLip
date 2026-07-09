@@ -679,6 +679,7 @@ Ymacs_Buffer.newCommands({
             frame.redrawModelineWithTimer();
             frame.redrawCaret(true);
         });
+        this.resetUndoQueue();
         this.tokenizer.start();
     },
     sl_lisp_make_quick_parser: function() {

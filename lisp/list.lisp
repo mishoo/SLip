@@ -200,7 +200,8 @@
             (cdr it)))
       ((atom tree)
        tree)
-      ((let ((car (rec (car tree)))
+      (t
+       (let ((car (rec (car tree)))
              (cdr (rec (cdr tree))))
          (if (and (eql car (car tree))
                   (eql cdr (cdr tree)))

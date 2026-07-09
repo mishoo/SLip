@@ -614,10 +614,10 @@
            (macrolet ((loop-finish ()
                         `(go $loop-end)))
              (tagbody
-              ,@(cdr @loop-start)
+                ,@(cdr @loop-start)
               $loop-next
-              ,@(cdr @loop-body)
-              ,@(cdr @loop-iterate)
+                ,@(cdr @loop-body)
+                ,@(cdr @loop-iterate)
                 (go $loop-next)
               $loop-end))
            ,@(cdr @loop-finish)
@@ -631,5 +631,5 @@
       `(block nil
          (tagbody
           $loop-next
-          ,@args
+            ,@args
             (go $loop-next)))))
