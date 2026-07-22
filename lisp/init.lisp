@@ -631,7 +631,8 @@
   (cond
     ((safe-atom-p place)
      `(setq ,place (cons ,obj ,place)))
-    ((multiple-value-bind (temps value-forms store-vars store-form get-form)
+    (t
+     (multiple-value-bind (temps value-forms store-vars store-form get-form)
          (get-setf-expansion place)
        (let ((item (gensym "item"))
              (newval (gensym "newval")))
@@ -646,7 +647,8 @@
     (cond
       ((safe-atom-p place)
        `(%:%pop ,place))
-      ((multiple-value-bind (temps value-forms store-vars store-form get-form)
+      (t
+       (multiple-value-bind (temps value-forms store-vars store-form get-form)
            (get-setf-expansion place)
          `(let* (,@(mapcar #'list temps value-forms)
                  (,v ,get-form))
