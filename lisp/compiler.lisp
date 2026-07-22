@@ -130,6 +130,10 @@
            (opt-cons x)))))
    #'qq))
 
+;; XXX: only for global functions for now, and it's risky if they use globals
+;; which are not special (introduced with defconstant or defglobal).
+(defparameter *enable-inline* nil)
+
 (defun declaim-inline (names)
   (when *enable-inline*
     (foreach names
@@ -225,10 +229,6 @@
 (defvar *error-output* (%make-text-memory-output-stream))
 (defvar *trace-output* (%make-text-memory-output-stream))
 (defvar *standard-input*)
-
-;; XXX: only for global functions for now, and it's risky if they use globals
-;; which are not special (introduced with defconstant or defglobal).
-(defparameter *enable-inline* nil)
 
 (defparameter *sealed-packages* (make-weak-hash))
 
@@ -1809,6 +1809,9 @@
   "Will keep track of dynamic environment nesting while compiling a TAGBODY
   (specifically, UNWIND-PROTECT and CATCH forms surrounding GO)")
 
+(defconstant +none+ '(nil))
+(defparameter *current-function* +none+)
+
 (labels
     ((assert (p msg)
        (if p p (error/wp msg)))
@@ -2356,7 +2359,7 @@
                       (list* f args) env val? more? :apply apply?)))
 
      (comp-call (local f args env val? more? &key apply)
-       (labels ((mkret (the-function)
+       (labels ((mkret (the-function self-call)
                   (cond
                     (more? (let ((k (mklabel)))
                              (%seq (gen "SAVE" k)
@@ -2365,6 +2368,9 @@
                                    (gen (if apply "APPLY" "CALL") (length args))
                                    (vector k)
                                    (unless val? (gen "POP")))))
+                    (self-call
+                     (%seq (comp-arguments args env)
+                           (gen "SELF" (if apply (- (length args)) (length args)))))
                     (t (%seq (comp-arguments args env)
                              the-function
                              (gen (if apply "APPLY" "CALL") (length args))))))
@@ -2378,7 +2384,7 @@
                           (unless (eq form 'decline)
                             (return-from maybe-inline-global
                               (comp form env val? more?)))))))
-                  (mkret (gen "FGVAR" (unknown-function f)))))
+                  (mkret (gen "FGVAR" (unknown-function f)) nil)))
          (cond
            ((or (numberp f)
                 (stringp f)
@@ -2391,7 +2397,8 @@
             (let ((localfun (find-func f env)))
               (cond
                 (localfun
-                 (mkret (gen "LVAR" (car localfun) (cadr localfun))))
+                 (mkret (gen "LVAR" (car localfun) (cadr localfun))
+                        (eq f *current-function*)))
                 ((%primitivep f)
                  (if (and (not val?) (not (%prim-side-effects f)))
                      (comp-seq args env nil more?)
@@ -2430,7 +2437,7 @@
                            (args (pop f))
                            (body f))
                        (comp-inner-lambda name args body env val? more?))))))
-           (t (mkret (comp f env t t))))))
+           (t (mkret (comp f env t t) nil)))))
 
      (comp-simple-lambda (name required rest body env val? more?)
        (with-seq-output <<
@@ -2516,10 +2523,11 @@
              (when more?
                (<< (gen "UNFR" 1 specials)))))))
 
-     (comp-inner-lambda (name args body env val? more?)
+     (comp-inner-lambda (name args body env val? more? &optional labels?)
        (let* ((parsed (parse-lambda-list args))
               (required (getf parsed :required))
-              (rest (getf parsed :rest)))
+              (rest (getf parsed :rest))
+              (*current-function* (if labels? name +none+)))
          (cond
            ((or (getf parsed :optional)
                 (getf parsed :key)
@@ -2530,10 +2538,10 @@
            (t
             (comp-simple-lambda name required rest body env val? more?)))))
 
-     (comp-lambda (name args body env)
+     (comp-lambda (name args body env &optional labels?)
        (prog2
            (incf *tagbody-dynest*)
-           (gen "FN" (comp-inner-lambda name args body env t nil) name)
+           (gen "FN" (comp-inner-lambda name args body env t nil labels?) name)
          (decf *tagbody-dynest*)))
 
      (comp-lambda-body (name body env val? more?)
@@ -2574,7 +2582,7 @@
                        (<< (gen "FRAME"))))
                 (when labels? (extenv))
                 (map2 (lambda (name func)
-                        (<< (with-env (comp-lambda name (car func) (cdr func) env))))
+                        (<< (with-env (comp-lambda name (car func) (cdr func) env labels?))))
                       names funcs)
                 (unless labels? (extenv))
                 (<< (if (> len 1) (gen "VARS" len) (gen "VAR")))
@@ -2922,6 +2930,14 @@
                      (rec ((compile (list 'lambda nil expr)))
                           (cdr (funcall reader 'next))))))
         (rec nil (cdr (funcall reader 'next)))))))
+
+(defun %load-from-code (code filename)
+  (let ((*package* *package*)
+        (*read-table* *read-table*)
+        (*enable-inline* *enable-inline*))
+    (with-undefined-warnings
+      (compile-string code filename))
+    nil))
 
 (defun %load (url)
   (%stream-put *trace-output* (strcat ";; Loading " url #\Newline))

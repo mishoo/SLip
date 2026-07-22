@@ -127,6 +127,7 @@ export const OP = {
     LDB: 103,
     DPB: 104,
     CASE: 105,
+    SELF: 106,
 };
 
 const OP_LEN = [
@@ -236,6 +237,7 @@ const OP_LEN = [
     2 /* LDB */,
     2 /* DPB */,
     1 /* CASE */,
+    1 /* SELF */,
 ];
 
 export function want_bound(name, val) {
@@ -464,7 +466,7 @@ var optimize = (function(){
         {
             code.splice(i+1, 1);
         }
-        if (/^(?:JUMP|LJUMP|RET|LRET|CALL|APPLY)$/.test(el[0])) {
+        if (/^(?:JUMP|LJUMP|RET|LRET|CALL|APPLY|SELF)$/.test(el[0])) {
             for (var j = i + 1; j < code.length; ++j) {
                 if (code[j] instanceof LispSymbol) break;
             }
@@ -666,7 +668,7 @@ var optimize = (function(){
                     code.splice(i, 1);
                     return true;
                 }
-                if ([ "NIL", "T", "CONST", "VALUES", "PRIM", "POP", "CALL", "APPLY",
+                if ([ "NIL", "T", "CONST", "VALUES", "PRIM", "POP", "CALL", "SELF", "APPLY",
                       "CONS", "LIST", "LIST_" ].includes(code[i+1][0])
                     || /^(?:C[AD]+R)$/.test(code[i+1][0]))
                 {
@@ -2366,6 +2368,23 @@ let OP_RUN = [
             m.push(cases);
         }
         m.pc = jumptable[idx];
+    },
+
+    /*OP.SELF*/
+    (m) => {
+        let count = m.code[m.pc++];
+        if (count < 0) {
+            count = -count - 1;
+            let arg = m.pop();
+            while (arg !== false) {
+                m.push(LispCons.car(arg));
+                arg = arg.cdr;
+                count++;
+            }
+        }
+        m.n_args = count;
+        m.env = m.f.env;
+        m.pc = 0;
     },
 
 ];
