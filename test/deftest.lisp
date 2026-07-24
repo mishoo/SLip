@@ -393,3 +393,6 @@
 
 (defun break ()
   (error "BREAK has been called"))
+
+(defun symbol< (x &rest args)
+  (apply #'string< (symbol-name x) (mapcar #'symbol-name args)))

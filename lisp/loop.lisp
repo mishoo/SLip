@@ -3,8 +3,8 @@
 ;;;; (c) Mihai Bazon <mihai.bazon@gmail.com> 2025
 ;;;; License: MIT
 ;;;;
-;;;; Minus eventual bugs, it lacks type declarations and parallel bindings
-;;;; (WITH/AND, FOR/AND).
+;;;; Minus eventual bugs, it lacks type declarations and parallel
+;;;; initialization (WITH/AND).
 ;;;;
 ;;;; Extensions:
 ;;;;   - FIND(ING) x MINIMIZING/MAXIMIZING form
@@ -12,14 +12,15 @@
 
 (in-package :sl)
 
-(export '(loop as in on by across named then else repeat when unless for do doing
-          collect collecting append appending nconc nconcing sum summing maximize
-          maximizing minimize minimizing with and into finally count counting from
-          upfrom downfrom being each the of using hash-key hash-keys hash-value
-          hash-values present-symbol present-symbols symbol symbols external-symbol
-          external-symbols while until initially always never thereis to downto upto
-          find finding maximizes minimizes that which below above strcat
-          loop-finish))
+(export '(loop as in on by across named then else repeat when unless for do
+          doing collect collecting append appending nconc nconcing sum summing
+          maximize maximizing minimize minimizing with and into finally count
+          counting from upfrom downfrom being each the of using hash-key
+          hash-keys hash-value hash-values present-symbol present-symbols
+          symbol symbols external-symbol external-symbols while until
+          initially always never thereis to downto upto find finding maximizes
+          minimizes that which below above strcat loop-finish float fixnum
+          of-type))
 
 (defpackage :sl-loop
   (:use :sl)
@@ -77,11 +78,25 @@
   `(labels ((parser ,args ,@body))
      (register-parser ',symbol #'parser)))
 
+(defun iskw (x name)
+  (if (and name (symbolp x))
+      (if (listp name)
+          (or (iskw x (car name))
+              (iskw x (cdr name)))
+          (string= (symbol-name x) (symbol-name name)))))
+
+(defmacro get-var ()
+  `(let ((name (pop args)))
+     (cond
+       ((iskw (car args) '(float fixnum t))
+        (setf args (cdr args)))
+       ((iskw (car args) 'of-type)
+        (setf args (cddr args))))
+     name))
+
 (defun loop-variable-defined (name)
   (some (lambda (x)
-          (if (consp x)
-              (eq (car x) name)
-              (eq x name)))
+          (eq name (if (consp x) (car x) x)))
         (cdr @loop-variables)))
 
 (defun dsetq (var data)
@@ -121,12 +136,96 @@
     ((symbolp var)
      (list-add *loop-variables* (list var data)))))
 
-(defun iskw (x name)
-  (if (and name (symbolp x))
-      (if (listp name)
-          (or (iskw x (car name))
-              (iskw x (cdr name)))
-          (string= (symbol-name x) (symbol-name name)))))
+(defun parse-for (args)
+  (let ((var (get-var))
+        (kind (pop args)))
+    (cond
+      ((iskw kind '(in on))
+       (parse-for-in (iskw kind 'on) var args))
+      ((iskw kind '=)
+       (parse-for-equal var args))
+      ((iskw kind 'across)
+       (parse-for-across var args))
+      ((iskw kind '(from downfrom upfrom to upto below above by))
+       (parse-for-arithmetic var (cons kind args)))
+      ((iskw kind 'being)
+       (parse-for-being var args))
+      (t (error "Unknown token in LOOP FOR: ~A" kind)))))
+
+;;; we don't have sequence/list utils yet, particularly SUBST, so let's define
+;;; a simplified version here.
+(defun %subst (new old tree)
+  (let rec ((tree tree))
+    (cond
+      ((eq old tree)
+       new)
+      ((atom tree)
+       tree)
+      (t
+       (cons (rec (car tree))
+             (rec (cdr tree)))))))
+
+;;; XXX: this function makes my teeth hurt. What it does is simple in essence,
+;;; but it looks ugly because it does the same thing to 3 different lists
+;;; (@loop-start, @loop-body and @loop-iterate) and it kinda looks like
+;;; copy/paste spaghetti. But it's simple. If the next token is AND then it
+;;; calls PARSE-FOR to parse the next clause, with these lists freshly
+;;; bound, and then it wraps the generated code in a LET which computes the
+;;; next step for OUR clause, saves it and sets it after computing the step
+;;; for NEXT clause (which might do the same recursively; this means that we
+;;; compute all next steps before setting the variables). The expansion is
+;;; similar to SBCL's (that's where I stole the idea from; not the code
+;;; though, any bugs are mine.)
+(defun maybe-parallel-iterate (args &key start body iter
+                                    &aux
+                                    (start-next (cadr start))
+                                    (body-next (cadr body))
+                                    (iter-next (cadr iter)))
+  (when (iskw (car args) 'and)
+    (let ((loop-start (list nil))
+          (loop-body (list nil))
+          (loop-iterate (list nil)))
+      (let ((*loop-start* loop-start)
+            (*loop-body* loop-body)
+            (*loop-iterate* loop-iterate))
+        (setf args (parse-for (cdr args)))
+        (when (cdr loop-start)
+          (setf start-next
+                (if start
+                    `(multiple-value-prog1 ,start-next
+                       ,@(cdr loop-start))
+                    `(progn
+                       ,@(cdr loop-start)))))
+        (when (cdr loop-body)
+          (setf body-next
+                (if body
+                    `(multiple-value-prog1 ,body-next
+                       ,@(cdr loop-body))
+                    `(progn
+                       ,@(cdr loop-body)))))
+        (when (cdr loop-iterate)
+          (setf iter-next
+                (if iter
+                    `(multiple-value-prog1 ,iter-next
+                       ,@(cdr loop-iterate))
+                    `(progn
+                       ,@(cdr loop-iterate))))))))
+  (cond
+    (start
+     (list-add *loop-start* (%subst start-next '|$NEXT| (car start))))
+    (start-next
+     (list-add *loop-start* start-next)))
+  (cond
+    (body
+     (list-add *loop-body* (%subst body-next '|$NEXT| (car body))))
+    (body-next
+     (list-add *loop-body* body-next)))
+  (cond
+    (iter
+     (list-add *loop-iterate* (%subst iter-next '|$NEXT| (car iter))))
+    (iter-next
+     (list-add *loop-iterate* iter-next)))
+  args)
 
 (defun parse-for-in (is-on var args)
   (let ((seq (gensym "list"))
@@ -136,16 +235,17 @@
       (pop args)
       (setf next (gensym "next"))
       (list-add *loop-variables* `(,next ,(pop args))))
-    (list-add *loop-body*
-              `(unless ,(if is-on `(consp ,seq) seq)
-                 (go $loop-end)))
-    (let ((setvar (dsetq var (if is-on seq `(car ,seq)))))
-      (list-nconc *loop-body* setvar))
-    (list-add *loop-iterate*
-              `(setf ,seq ,(if next
-                               `(funcall ,next ,seq)
-                               `(cdr ,seq)))))
-  args)
+    (maybe-parallel-iterate
+     args
+     :body `((progn
+               (unless ,(if is-on `(consp ,seq) seq)
+                 (go $loop-end))
+               ,@(dsetq var '|$NEXT|))
+             ,(if is-on seq `(car ,seq)))
+     :iter `((setf ,seq |$NEXT|)
+             ,(if next
+                  `(funcall ,next ,seq)
+                  `(cdr ,seq))))))
 
 (defun parse-for-across (var args)
   (let ((seq (gensym "array"))
@@ -156,20 +256,28 @@
                                    (,length (length ,seq))))
     (list-add *loop-body* `(when (>= (incf ,index) ,length)
                              (go $loop-end)))
-    (let ((setvar (dsetq var `(svref ,seq ,index))))
-      (list-nconc *loop-body* setvar)))
-  args)
+    (maybe-parallel-iterate
+     args
+     :body `((progn ,@(dsetq var '|$NEXT|))
+             (svref ,seq ,index)))))
 
 (defun parse-for-equal (var args)
-  (let ((init (dsetq var (pop args))))
+  (let ((init (pop args)))
     (cond
       ((iskw (car args) 'then)
        (pop args)
-       (list-nconc *loop-start* init)
-       (list-nconc *loop-iterate* (dsetq var (pop args))))
+       (let ((then (pop args)))
+         (maybe-parallel-iterate
+          args
+          :start `((progn ,@(dsetq var '|$NEXT|))
+                   ,init)
+          :iter `((progn ,@(dsetq var '|$NEXT|))
+                  ,then))))
       (t
-       (list-nconc *loop-body* init)))
-    args))
+       (maybe-parallel-iterate
+        args
+        :body `((progn ,@(dsetq var '|$NEXT|))
+                ,init))))))
 
 (defun %check-positive-loop-step (step)
   (assert (> step 0) "LOOP FOR step must be positive")
@@ -251,36 +359,82 @@
                            (go $loop-end))))
           (list-add *loop-body* end-cond)))
 
-      (list-add *loop-iterate*
-                `(setf ,var ,(if step-form
-                                 `(,(if upwards '+ '-) ,var ,step)
-                                 `(,(if upwards '1+ '1-) ,var))))))
-  args)
+      (maybe-parallel-iterate args
+                              :iter `((setf ,var |$NEXT|)
+                                      ,(if step-form
+                                           `(,(if upwards '+ '-) ,var ,step)
+                                           `(,(if upwards '1+ '1-) ,var)))))))
 
 (defun parse-for-being-symbols (var args)
   (let ((index (gensym "index"))
         (length (gensym "length"))
         (symbols (gensym "symbols"))
+        (package '*package*)
         (get-symbols nil)
         (next (pop args)))
     (cond
       ((iskw next '(present-symbol present-symbols))
-       (setf get-symbols (list '%:%interned-symbols)))
+       (setf get-symbols '%:%interned-symbols))
       ((iskw next '(symbol symbols))
-       (setf get-symbols (list '%:%accessible-symbols)))
+       (setf get-symbols '%:%accessible-symbols))
       ((iskw next '(external-symbol external-symbols))
-       (setf get-symbols (list '%:%external-symbols))))
-    (setf next (pop args))
-    (assert (iskw next '(in of)) "Bad LOOP for-being syntax: ~A" next)
-    (push `(find-package ,(pop args)) get-symbols)
+       (setf get-symbols '%:%external-symbols)))
+    (when (iskw (car args) '(in of))
+      (pop args)
+      (setf package `(find-package ,(pop args))))
     (list-nconc *loop-variables* `((,index -1)
-                                   (,symbols ,(nreverse get-symbols))
+                                   (,symbols (,get-symbols ,package))
                                    (,length (length ,symbols))
                                    ,var))
-    (list-nconc *loop-body* `((when (>= (incf ,index) ,length)
-                                (go $loop-end))
-                              (setf ,var (svref ,symbols ,index)))))
-  args)
+    (list-add *loop-body* `(when (>= (incf ,index) ,length)
+                             (go $loop-end)))
+    (maybe-parallel-iterate
+     args
+     :body `((setf ,var |$NEXT|)
+             (svref ,symbols ,index)))))
+
+(defun parse-for-hash-table (var args)
+  (macrolet ((dig-var ()
+               `(progn
+                  (setf next (pop args))
+                  (cond
+                    ((iskw next '(hash-value hash-values))
+                     (when vval
+                       (error "LOOP for-being value variable already defined"))
+                     (setf vval var))
+                    ((iskw next '(hash-key hash-keys))
+                     (when vkey
+                       (error "LOOP for-being key variable already defined"))
+                     (setf vkey var))
+                    (t (error "Bad LOOP for-being syntax: ~A" next))))))
+    (let ((iter (gensym "hash-iterator"))
+          (itval (gensym "hash-current"))
+          (hash-form nil)
+          (vkey nil)
+          (vval nil)
+          next)
+      (dig-var)
+      (setf next (pop args))
+      (assert (iskw next '(in of)) "Bad LOOP for-being syntax: ~A" next)
+      (setf hash-form (pop args))
+      (when (iskw (car args) 'using)
+        (pop args)
+        (let* ((args (pop args))
+               (var (cadr args)))
+          (dig-var)))
+      (list-add *loop-variables* `(,iter (hash-iterator ,hash-form)))
+      ;; in case a parallel clause follows, there's no way for its iteration
+      ;; step to affect our next key/value pair, so let's just run the next
+      ;; clause first.
+      (prog1
+          (maybe-parallel-iterate args)
+        (list-add *loop-body*
+                  `(multiple-value-bind ($more $entry) (iterator-next ,iter)
+                     (unless $more (go $loop-end))
+                     ,@(when vkey
+                         (dsetq vkey `(svref $entry 0)))
+                     ,@(when vval
+                         (dsetq vval `(svref $entry 1)))))))))
 
 (defun parse-for-being (var args)
   (let ((next (pop args)))
@@ -291,62 +445,15 @@
                symbol symbols
                external-symbol external-symbols))
        (parse-for-being-symbols var args))
+      ((iskw (car args)
+             '(hash-value hash-values
+               hash-key hash-keys))
+       (parse-for-hash-table var args))
       (t
-       ;; hash table
-       (macrolet ((dig-var ()
-                    `(progn
-                       (setf next (pop args))
-                       (cond
-                         ((iskw next '(hash-value hash-values))
-                          (when vval
-                            (error "LOOP for-being value variable already defined"))
-                          (setf vval var))
-                         ((iskw next '(hash-key hash-keys))
-                          (when vkey
-                            (error "LOOP for-being key variable already defined"))
-                          (setf vkey var))
-                         (t (error "Bad LOOP for-being syntax: ~A" next))))))
-         (let ((iter (gensym "hash-iterator"))
-               (itval (gensym "hash-current"))
-               (hash-form nil)
-               (vkey nil)
-               (vval nil))
-           (dig-var)
-           (setf next (pop args))
-           (assert (iskw next '(in of)) "Bad LOOP for-being syntax: ~A" next)
-           (setf hash-form (pop args))
-           (when (iskw (car args) 'using)
-             (pop args)
-             (let* ((args (pop args))
-                    (var (cadr args)))
-               (dig-var)))
-           (list-add *loop-variables* `(,iter (hash-iterator ,hash-form)))
-           (when vkey (list-add *loop-variables* vkey))
-           (when vval (list-add *loop-variables* vval))
-           (let ((next-item `(multiple-value-bind ($more $entry) (iterator-next ,iter)
-                               (unless $more (go $loop-end))
-                               ,@(when vkey
-                                   `((setf ,vkey (svref $entry 0))))
-                               ,@(when vval
-                                   `((setf ,vval (svref $entry 1)))))))
-             (list-add *loop-body* next-item))))
-       args))))
+       (error "Bad LOOP for-being syntax: ~A" args)))))
 
 (defparser (for as) (args)
-  (let ((var (pop args))
-        (kind (pop args)))
-    (cond
-      ((iskw kind '(in on))
-       (parse-for-in (iskw kind 'on) var args))
-      ((iskw kind '=)
-       (parse-for-equal var args))
-      ((iskw kind 'across)
-       (parse-for-across var args))
-      ((iskw kind '(from downfrom upfrom to upto below above by))
-       (parse-for-arithmetic var (cons kind args)))
-      ((iskw kind 'being)
-       (parse-for-being var args))
-      (t (error "Unknown token in LOOP FOR: ~A" kind)))))
+  (parse-for args))
 
 (defparser repeat (args)
   (let ((count (gensym "repeat")))
@@ -391,7 +498,7 @@
       (t args))))
 
 (defparser with (args)
-  (let ((variable (pop args))
+  (let ((variable (get-var))
         (value (when (iskw (car args) '=)
                  (pop args)
                  (pop args))))
@@ -409,7 +516,7 @@
   (let ((tmp (gensym)))
     `(let ((,tmp (cond
                    ((iskw (car args) 'into)
-                    (progn (pop args) (pop args)))
+                    (progn (pop args) (get-var)))
                    (t
                     (setf *loop-return* ,name)))))
        (unless (loop-variable-defined ,tmp)
@@ -419,7 +526,7 @@
 (defun make-list-collect-vars (args)
   (let ((name (if (iskw (car args) 'into)
                   (progn (pop args)
-                         (pop args))
+                         (get-var))
                   '$collect)))
     (aif (%:%assq name *loop-collect*)
          (list args name (cdr it))
@@ -488,22 +595,22 @@
 (defparser (minimize minimizing) (args)
   (extremizing '$min 'min args))
 
-(defun maybe-more-clauses (args)
+(defun maybe-more-conditional (args)
   (setf args (parse-clause args))
   (if (iskw (car args) 'and)
-      (maybe-more-clauses (cdr args))
+      (maybe-more-conditional (cdr args))
       args))
 
 (defun parse-conditional (args negated)
   (let ((condition (pop args))
         (then-body (let* ((body (cons nil nil))
                           (*loop-body* body))
-                     (setf args (maybe-more-clauses args))
+                     (setf args (maybe-more-conditional args))
                      (cdr body)))
         (else-body (when (iskw (car args) 'else)
                      (let* ((body (cons nil nil))
                             (*loop-body* body))
-                       (setf args (maybe-more-clauses (cdr args)))
+                       (setf args (maybe-more-conditional (cdr args)))
                        (cdr body)))))
     (let ((form `(if ,(if negated
                           `(not ,condition)
@@ -590,11 +697,11 @@
   args)
 
 (defun expand-loop (args)
-  (let ((@loop-body (cons nil nil))
-        (@loop-variables (cons nil nil))
-        (@loop-start (cons nil nil))
-        (@loop-iterate (cons nil nil))
-        (@loop-finish (cons nil nil))
+  (let ((@loop-body (list nil))
+        (@loop-variables (list nil))
+        (@loop-start (list nil))
+        (@loop-iterate (list nil))
+        (@loop-finish (list nil))
         (*loop-return* nil)
         (*loop-block-name* nil)
         (*loop-collect* nil))
@@ -625,7 +732,7 @@
                `(,*loop-return*)))))))
 
 (defmacro loop (&body args)
-  (if (symbolp (car args))
+  (if (atom (car args))
       (expand-loop args)
       ;; simple loop
       `(block nil
