@@ -357,7 +357,7 @@
                               (when (consp (setq ,',vtail (%rplacd ,',vtail tmp)))
                                 (setq ,',vtail (last ,',vtail))))))
                        adders)))))
-      (foreach names #'mk-collector)
+      (mapc #'mk-collector names)
       `(let (,@(mapcar (lambda (name) `(,name (list nil))) lists))
          (let (,@(mapcar #'list tails lists))
            (macrolet (,@adders)

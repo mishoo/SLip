@@ -6,7 +6,9 @@
 ;;;; implementation. Adding it here in my playground so I can mess with it.
 
 (defpackage :clamiga-loop
-  (:use :sl))
+  (:use :sl)
+  (:shadow sl:loop)
+  (:export #:loop))
 
 (in-package :clamiga-loop)
 
