@@ -152,7 +152,8 @@
     (let ((target (or setter name)))
       (check-not-locked target)
       (maybe-xref-info name (if setter 'setf 'defun))
-      (let ((parsed-args (parse-lambda-list args)))
+      (let ((parsed-args (parse-lambda-list args))
+            (fnid (list nil)))
         (when (%get-symbol-prop target :inline-request)
           (cond
             ((null-lexenv-p)
@@ -161,13 +162,14 @@
              (warn (strcat "Cannot inline function " target " (non-null lexenv)")))))
         (%set-symbol-prop target :lambda-list parsed-args)
         (%set-symbol-prop target :lambda-body body)
+        (%set-symbol-prop target :fnid fnid)
         `(progn
            ,@(when (%get-symbol-prop target :inline)
                `((%set-symbol-prop ',target :inline t)
                  (%set-symbol-prop ',target :lambda-list ',parsed-args)
                  (%set-symbol-prop ',target :lambda-body ',body)))
            (set-symbol-function! ',target
-                                 (%fn ,name ,args ,@body)))))))
+                                 (%fn-global ,fnid ,name ,args ,@body)))))))
 
 (defun maybe-xref-info (name type)
   (when *xref-info*
@@ -1983,6 +1985,11 @@
              (when val?
                (%seq (comp-lambda (cadr x) (caddr x) (cdddr x) env)
                      (unless more? (gen "RET")))))
+            ((%fn-global)
+             (when val?
+               (pop x) ; now the first arg is FNID (last for comp-lambda)
+               (%seq (comp-lambda (cadr x) (caddr x) (cdddr x) env (car x))
+                     (unless more? (gen "RET")))))
             ((function)
              (arg-count x 1 1)
              (let ((sym (function-name (cadr x))))
@@ -2383,7 +2390,10 @@
                           (unless (eq form 'decline)
                             (return-from maybe-inline-global
                               (comp form env val? more?)))))))
-                  (mkret (gen "FGVAR" (unknown-function f)) nil)))
+                  (mkret (gen "FGVAR" (unknown-function f))
+                         (and *current-function*
+                              (eq *current-function*
+                                  (%:%get-symbol-prop f :fnid))))))
          (cond
            ((or (numberp f)
                 (stringp f)
