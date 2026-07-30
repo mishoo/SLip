@@ -2367,6 +2367,13 @@
      (comp-call (local f args env val? more? &key apply)
        (labels ((mkret (the-function self-call)
                   (cond
+                    ((and more? self-call)
+                     (let ((k (mklabel)))
+                       (%seq (gen "SAVE" k)
+                             (comp-arguments args env)
+                             (gen "SELF" (if apply (- (length args)) (length args)))
+                             (vector k)
+                             (unless val? (gen "POP")))))
                     (more? (let ((k (mklabel)))
                              (%seq (gen "SAVE" k)
                                    (comp-arguments args env)
