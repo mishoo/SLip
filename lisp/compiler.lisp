@@ -1809,8 +1809,7 @@
   "Will keep track of dynamic environment nesting while compiling a TAGBODY
   (specifically, UNWIND-PROTECT and CATCH forms surrounding GO)")
 
-(defconstant +none+ '(nil))
-(defparameter *current-function* +none+)
+(defparameter *current-function* nil)
 
 (labels
     ((assert (p msg)
@@ -2398,7 +2397,9 @@
               (cond
                 (localfun
                  (mkret (gen "LVAR" (car localfun) (cadr localfun))
-                        (eq f *current-function*)))
+                        (and *current-function*
+                             (eq *current-function*
+                                 (getf (cddr localfun) :fnid)))))
                 ((%primitivep f)
                  (if (and (not val?) (not (%prim-side-effects f)))
                      (comp-seq args env nil more?)
@@ -2523,11 +2524,10 @@
              (when more?
                (<< (gen "UNFR" 1 specials)))))))
 
-     (comp-inner-lambda (name args body env val? more? &optional labels?)
+     (comp-inner-lambda (name args body env val? more?)
        (let* ((parsed (parse-lambda-list args))
               (required (getf parsed :required))
-              (rest (getf parsed :rest))
-              (*current-function* (if labels? name +none+)))
+              (rest (getf parsed :rest)))
          (cond
            ((or (getf parsed :optional)
                 (getf parsed :key)
@@ -2538,11 +2538,12 @@
            (t
             (comp-simple-lambda name required rest body env val? more?)))))
 
-     (comp-lambda (name args body env &optional labels?)
-       (prog2
-           (incf *tagbody-dynest*)
-           (gen "FN" (comp-inner-lambda name args body env t nil labels?) name)
-         (decf *tagbody-dynest*)))
+     (comp-lambda (name args body env &optional fnid)
+       (let ((*current-function* fnid))
+         (prog2
+             (incf *tagbody-dynest*)
+             (gen "FN" (comp-inner-lambda name args body env t nil) name)
+           (decf *tagbody-dynest*))))
 
      (comp-lambda-body (name body env val? more?)
        (if name
@@ -2574,15 +2575,26 @@
             (let* ((bindings (get-bindings bindings nil))
                    (names (car bindings))
                    (funcs (cadr bindings))
-                   (len (length names)))
+                   (len (length names))
+                   (fnids nil))
               (flet ((extenv ()
-                       (setq env (extenv env :lex (map1-vector (lambda (name)
-                                                                 (list name :func))
-                                                               names)))
+                       (setq env (extenv env :lex
+                                         (map1-vector
+                                          (lambda (name)
+                                            `(,name :func
+                                              ,@(when labels?
+                                                  (let ((id (list nil)))
+                                                    (push id fnids)
+                                                    `(:fnid ,id)))))
+                                          names)))
                        (<< (gen "FRAME"))))
-                (when labels? (extenv))
+                (when labels?
+                  (extenv)
+                  (setq fnids (nreverse fnids)))
                 (map2 (lambda (name func)
-                        (<< (with-env (comp-lambda name (car func) (cdr func) env labels?))))
+                        (<< (with-env (comp-lambda name (car func) (cdr func) env
+                                                   (when labels?
+                                                     (pop fnids))))))
                       names funcs)
                 (unless labels? (extenv))
                 (<< (if (> len 1) (gen "VARS" len) (gen "VAR")))
