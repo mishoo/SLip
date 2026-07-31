@@ -359,6 +359,9 @@ export class LispPackage {
         this.exports.delete(name);
     }
     export(sym) {
+        if (typeof sym === "string") {
+            sym = this.find(sym) || this.intern(sym);
+        }
         let name = LispSymbol.symname(sym);
         if (!this.exports.has(name)) {
             this.exports.add(name);

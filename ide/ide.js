@@ -936,7 +936,7 @@ Ymacs_Buffer.newCommands({
             },
             "Load/run test suite": () => {
                 repl.ymacs.run_lisp("READ-EVAL", false, `(sl:load "test/all.lisp")`, () => {
-                    set_repl_input(repl, `(sl-test:run-tests :log nil :all t)`);
+                    set_repl_input(repl, `(sl-test:run-tests :log nil)`);
                     repl.cmd("sl_repl_eval");
                 });
             },

@@ -58,6 +58,7 @@
                        "test/loop3.lisp"
                        "test/loop4.lisp"
                        "test/loop6.lisp"
+                       "test/loop7.lisp"
                        "test/handler-bind.lisp"
                        "test/handler-case.lisp"
                        "test/ignore-errors.lisp"
