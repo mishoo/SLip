@@ -1990,8 +1990,8 @@
                      (unless more? (gen "RET")))))
             ((function)
              (arg-count x 1 1)
-             (let ((sym (function-name (cadr x))))
-               (when val?
+             (when val?
+               (let ((sym (function-name (cadr x))))
                  (cond
                    ((when (and (consp sym)
                                (%memq (car sym) *lambda-syms*))
@@ -2349,19 +2349,28 @@
           (comp (car exps) env val? more?))))
 
      (comp-apply (apply? f args env val? more?)
-       (if (or (safe-atom-p f)
-               (and (consp f)
-                    (or (%memq (car f) *lambda-syms*)
-                        (eq (car f) 'function)))
-               (let rec ((args args))
-                 (if (not args)
-                     t
-                     (and (safe-atom-p (car args))
-                          (rec (cdr args))))))
-           (comp-call nil f args env val? more? :apply apply?)
-           (comp-call t (if apply? 'apply 'funcall)
-                      (list* f args) env val? more? :apply apply?)))
+       (cond
+         ((and (consp f)
+               (eq (car f) 'function)
+               (symbolp (cadr f))
+               (find-func (cadr f) env))
+          (comp-call t (cadr f) args env val? more? :apply apply?))
+         ((or (safe-atom-p f)
+              (and (consp f)
+                   (or (%memq (car f) *lambda-syms*)
+                       (eq (car f) 'function)))
+              (let rec ((args args))
+                (if (not args)
+                    t
+                    (and (safe-atom-p (car args))
+                         (rec (cdr args))))))
+          (comp-call nil f args env val? more? :apply apply?))
+         (t
+          (comp-call t (if apply? 'apply 'funcall)
+                     (list* f args) env val? more? :apply apply?))))
 
+     ;; XXX: this got too messy and I should revisit and perhaps rewrite. What
+     ;; even is LOCAL here?
      (comp-call (local f args env val? more? &key apply)
        (labels ((mkret (the-function self-call)
                   (cond
