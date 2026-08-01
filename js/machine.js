@@ -103,7 +103,7 @@ export const OP = {
     FJUMPK: 79,
     VALUES: 80,
     MVB: 81,
-    POPBACK: 82,                // XXX: unused
+    SELF: 82,
     ADD: 83,
     SUB: 84,
     INC: 85,
@@ -127,7 +127,6 @@ export const OP = {
     LDB: 103,
     DPB: 104,
     CASE: 105,
-    SELF: 106,
 };
 
 const OP_LEN = [
@@ -213,7 +212,7 @@ const OP_LEN = [
     1 /* FJUMPK */,
     1 /* VALUES */,
     1 /* MVB */,
-    1 /* POPBACK */,
+    1 /* SELF */,
     0 /* ADD */,
     0 /* SUB */,
     0 /* INC */,
@@ -237,7 +236,6 @@ const OP_LEN = [
     2 /* LDB */,
     2 /* DPB */,
     1 /* CASE */,
-    1 /* SELF */,
 ];
 
 export function want_bound(name, val) {
@@ -2199,9 +2197,21 @@ let OP_RUN = [
         frame.length = n;
     },
 
-    /*OP.POPBACK*/
+    /*OP.SELF*/
     (m) => {
-        // XXX: unused.
+        let count = m.code[m.pc++];
+        if (count < 0) {
+            count = -count - 1;
+            let arg = m.pop();
+            while (arg !== false) {
+                m.push(LispCons.car(arg));
+                arg = arg.cdr;
+                count++;
+            }
+        }
+        m.n_args = count;
+        m.env = m.f.env;
+        m.pc = 0;
     },
 
     /*OP.ADD*/
@@ -2368,23 +2378,6 @@ let OP_RUN = [
             m.push(cases);
         }
         m.pc = jumptable[idx];
-    },
-
-    /*OP.SELF*/
-    (m) => {
-        let count = m.code[m.pc++];
-        if (count < 0) {
-            count = -count - 1;
-            let arg = m.pop();
-            while (arg !== false) {
-                m.push(LispCons.car(arg));
-                arg = arg.cdr;
-                count++;
-            }
-        }
-        m.n_args = count;
-        m.env = m.f.env;
-        m.pc = 0;
     },
 
 ];
