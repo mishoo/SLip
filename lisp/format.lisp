@@ -777,10 +777,12 @@
     ((stringp format)
      (cond
        ((eq stream t)
-        (let ((vargs (gensym "args")))
-          `(let ((,vargs (list ,@args)))
+        (let ((vargs (gensym "args"))
+              (vstream (gensym "stream")))
+          `(let ((,vargs (list ,@args))
+                 (,vstream *standard-output*))
              (block abort-format-iteration
-               ,@(%expand-format (%parse-format format) vargs '*standard-output*)
+               ,@(%expand-format (%parse-format format) vargs vstream)
                nil))))
        ((eq stream nil)
         (cond
