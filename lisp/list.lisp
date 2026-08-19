@@ -68,7 +68,8 @@
                (funcall test
                         (funcall key subject)
                         (funcall key el))))
-            ((lambda (subject el)
+            (t
+             (lambda (subject el)
                (funcall test
                         subject
                         (funcall key el)))))
@@ -80,7 +81,8 @@
              (lambda (subject el)
                (eq (funcall key subject)
                    (funcall key el))))
-            ((lambda (subject el)
+            (t
+             (lambda (subject el)
                (eq subject
                    (funcall key el))))))
       (or test #'eq)))
@@ -178,7 +180,8 @@
        new)
       ((atom tree)
        tree)
-      ((let ((car (rec (car tree)))
+      (t
+       (let ((car (rec (car tree)))
              (cdr (rec (cdr tree))))
          (if (and (eql car (car tree))
                   (eql cdr (cdr tree)))
