@@ -79,11 +79,11 @@
      (register-parser ',symbol #'parser)))
 
 (defun iskw (x name)
-  (if (and name (symbolp x))
-      (if (listp name)
-          (or (iskw x (car name))
-              (iskw x (cdr name)))
-          (string= (symbol-name x) (symbol-name name)))))
+  (when (and name (symbolp x))
+    (if (listp name)
+        (or (iskw x (car name))
+            (iskw x (cdr name)))
+        (string= (symbol-name x) (symbol-name name)))))
 
 (defmacro get-var ()
   `(let ((name (pop args)))

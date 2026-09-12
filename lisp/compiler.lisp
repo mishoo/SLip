@@ -294,6 +294,7 @@
 (defmacro push (obj place)
   `(setq ,place (cons ,obj ,place)))
 
+(declaim (inline map1))
 (defun map1 (func lst)
   (let ((ret '()))
     (tagbody
@@ -303,6 +304,7 @@
          (go :next)))
     (nreverse ret)))
 
+(declaim (inline map2))
 (defun map2 (func lst1 lst2)
   (let ((ret '()))
     (tagbody
@@ -312,6 +314,7 @@
          (go :next)))
     (nreverse ret)))
 
+(declaim (inline map1-vector))
 (defun map1-vector (func lst)
   (let ((ret (vector)))
     (tagbody
@@ -322,6 +325,7 @@
          (go :next)))
     ret))
 
+(declaim (inline map2-vector))
 (defun map2-vector (func lst1 lst2)
   (let ((ret (vector)))
     (tagbody
@@ -332,6 +336,7 @@
          (go :next)))
     ret))
 
+(declaim (inline foreach))
 (defun foreach (lst func)
   (tagbody
    :next
@@ -339,6 +344,7 @@
        (funcall func (pop lst))
        (go :next))))
 
+(declaim (inline foreach/index))
 (defun foreach/index (lst func)
   (let ((index -1))
     (tagbody
@@ -347,6 +353,7 @@
          (funcall func (pop lst) (incf index))
          (go :next)))))
 
+(declaim (inline filter))
 (defun filter (lst pred)
   (let ((ret nil))
     (tagbody
@@ -1696,21 +1703,8 @@
          ,@body))))
 
 (defun quote-if-you-must (x)
-  (cond
-    ((or (eq x t)
-         (eq x nil)
-         (stringp x)
-         (numberp x)
-         (characterp x)
-         (keywordp x)
-         (regexpp x)
-         (vectorp x)
-         (functionp x)
-         (%structp x)
-         (%std-instance-p x))
-     x)
-    (t
-     `',x)))
+  (multiple-value-bind (const? val) (constant-value x)
+    (if const? val `',x)))
 
 (defconstant *lambda-syms* '(lambda λ %fn))
 
