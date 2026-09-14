@@ -2685,7 +2685,8 @@
                   (t
                    (<< (with-env (comp-seq body env val? nil)))))))))
          (t
-          (comp-decl-seq (list* values-form body) env val? more?))))
+          (%seq (comp values-form env nil t)
+                (comp-decl-seq body env val? more?)))))
 
      (comp-values (forms env val? more?)
        (cond
