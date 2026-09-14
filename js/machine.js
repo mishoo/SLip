@@ -739,6 +739,10 @@ var optimize = (function(){
             }
             break;
           case "LIST":
+            if (el[1] === 0) {
+                code.splice(i, 1, [ "NIL" ]);
+                return true;
+            }
           case "LIST_":
             if (i+1 < code.length) {
                 if (code[i+1][0] == "CONS") {
