@@ -242,7 +242,7 @@
 ;; returns false. If the end of a sequence is reached, every returns
 ;; true. Thus, every returns true if and only if every invocation of
 ;; predicate returns true.
-(defun every (test . lists)
+(defun every (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) t
         (and (apply test (mapcar #'car tails))
@@ -268,7 +268,7 @@
 ;; without any invocation of the predicate returning true, some
 ;; returns false. Thus, some returns true if and only if some
 ;; invocation of predicate returns true.
-(defun some (test . lists)
+(defun some (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) nil
         (or (apply test (mapcar #'car tails))
@@ -287,7 +287,7 @@
 ;; returns true. If the end of a sequence is reached, notany returns
 ;; true. Thus, notany returns true if and only if it is not the case
 ;; that any invocation of predicate returns true.
-(defun notany (test . lists)
+(defun notany (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) t
         (if (apply test (mapcar #'car tails))
@@ -314,7 +314,7 @@
 ;; returns false. If the end of a sequence is reached, notevery
 ;; returns false. Thus, notevery returns true if and only if it is
 ;; not the case that every invocation of predicate returns true.
-(defun notevery (test . lists)
+(defun notevery (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) nil
         (if (apply test (mapcar #'car tails))

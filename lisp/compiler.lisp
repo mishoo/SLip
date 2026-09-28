@@ -575,8 +575,8 @@
                         (cond
                           ((zerop (length pak))
                            ;; KEYWORD
-                           (setq sym (intern sym +keyword-package+))
-                           (export sym +keyword-package+)
+                           (setq sym (intern sym #.+keyword-package+))
+                           (export sym #.+keyword-package+)
                            sym)
                           (t
                            (let ((package (find-package pak)))
