@@ -257,12 +257,12 @@ by STRING-DESIGNATOR being its first argument."
 (defconstant +PAWN+       #x10)
 (defconstant +KING+       #x20)
 
-(defconstant +WQUEEN+     (logior #x01 #x40))
-(defconstant +WROOK+      (logior #x02 #x40))
-(defconstant +WKNIGHT+    (logior #x04 #x40))
-(defconstant +WBISHOP+    (logior #x08 #x40))
-(defconstant +WPAWN+      (logior #x10 #x40))
-(defconstant +WKING+      (logior #x20 #x40))
+(defconstant +WQUEEN+     #.(logior #x01 #x40))
+(defconstant +WROOK+      #.(logior #x02 #x40))
+(defconstant +WKNIGHT+    #.(logior #x04 #x40))
+(defconstant +WBISHOP+    #.(logior #x08 #x40))
+(defconstant +WPAWN+      #.(logior #x10 #x40))
+(defconstant +WKING+      #.(logior #x20 #x40))
 
 (defconstant +PROMOTABLE+ #x0f)
 (defconstant +CAPTURABLE+ #x3f)
@@ -1193,8 +1193,10 @@ by STRING-DESIGNATOR being its first argument."
                      (return-from matches m)))))))
 
       (with-parse-stream in
-        (labels ((read-piece ()
-                   (let* ((ch (peek))
+        (labels ((read-piece (&optional upcase)
+                   (let* ((ch (if upcase
+                                  (char-upcase (peek))
+                                  (peek)))
                           (p (and ch (char-piece ch))))
                      (when (and p (or (> (char-code ch) 255)
                                       (is-white? p)))
@@ -1243,7 +1245,7 @@ by STRING-DESIGNATOR being its first argument."
                  (read-promo ()
                    (when (eql (peek) #\=)
                      (next))
-                   (read-piece))
+                   (read-piece t))
 
                  (read-castle ()
                    (when (eql (peek) #\O)

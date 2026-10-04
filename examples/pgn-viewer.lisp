@@ -619,7 +619,7 @@
 
 (defun make-layout (pgn)
   (let* ((game (getf pgn :game))
-         (title (format nil "<div><b>~A</b> [~A~A] - <b>~A</b> [~A~A] (~A)</div>"
+         (title (format nil #x❰<div><b>~A</b> [~A~A] - <b>~A</b> [~A~A] (~A)</div>❱
                         (dom:esc (get-header pgn "White" "White"))
                         (dom:esc (get-header pgn "WhiteElo" "?"))
                         (dom:esc (get-header pgn "WhiteRatingDiff" ""))
@@ -811,4 +811,4 @@
                            (* (- 7 row) 100))))))
 
 (defun test-promo ()
-  (display-game "1. e4 Nf6 2. e5 d5 3. exd6 Ne4 4. dxc7 Nxf2"))
+  (display-game "1. e4 Nf6 2. e5 d5 3. exd6 Ne4 4. dxc7 Nxf2 5. c7d8q"))

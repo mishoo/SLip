@@ -114,8 +114,8 @@
 
     .moves-list {
         span.piece {
-            width: 0.75lh;
-            height: 0.75lh;
+            width: 0.85lh;
+            height: 0.85lh;
             display: inline-block;
             &[data-piece]::after {
                 content: "";
@@ -179,7 +179,7 @@
         outline: 2px solid #000;
 
         /* what a magic hack for checkerboard background! */
-        background: 0 0 / 25% 25% repeating-conic-gradient(#00000010 0 25%, #ffe 0 50%);
+        background: 0 0 / 25% 25% repeating-conic-gradient(#00200012 0 25%, #ffe 0 50%);
 
         /*
          * background-color: #ffe;
@@ -398,8 +398,7 @@
                 padding: 0 2px;
                 input { display: none }
                 &:has(input:checked) {
-                    background-color: #8a8;
-                    color: #fff;
+                    background-color: #ec8;
                 }
                 &:hover {
                     background: #fff;

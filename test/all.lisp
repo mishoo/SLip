@@ -125,14 +125,14 @@
      ;;       for code in (%:%http-get-multiple files)
      ;;       for i from 1
      ;;       do (progn
-     ;;            (format t ";; ~D/~D Loading ~A~%" i count file)
+     ;;            (format t ";; ~4,' D/~D Loading ~A~%" i count file)
      ;;            (%:%load-from-code code file)))
 
      (loop with count = (length files)
            for file in files
            for i from 1
            do (progn
-                (format t ";; ~D/~D Loading ~A~%" i count file)
+                (format t ";; ~4,' D/~D Loading ~A~%" i count file)
                 (with-output-to-string (*trace-output*)
                   (load file))))
 
