@@ -114,7 +114,7 @@
                    (:local-nicknames
                     `(progn
                        ,@(map1 (lambda (ln)
-                                 `(add-package-local-nickname ,(car ln) ,(cadr ln) ,pak))
+                                 `(add-package-local-nickname ',(car ln) ',(cadr ln) ,pak))
                                (cdr opt))))
                    (:intern
                     `(map1 (lambda (name) (intern name ,pak)) ',(cdr opt)))))

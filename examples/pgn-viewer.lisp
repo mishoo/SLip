@@ -7,8 +7,9 @@
 (load "lib/datetime.lisp")
 
 (defpackage :pgn-viewer
-  (:use :sl)
-  (:local-nicknames (:q :queen)))
+  (:use #:sl)
+  (:local-nicknames (#:q #:queen))
+  (:import-from #:dom #:esc))
 
 (in-package :pgn-viewer)
 
@@ -620,13 +621,13 @@
 (defun make-layout (pgn)
   (let* ((game (getf pgn :game))
          (title (format nil #x❰<div><b>~A</b> [~A~A] - <b>~A</b> [~A~A] (~A)</div>❱
-                        (dom:esc (get-header pgn "White" "White"))
-                        (dom:esc (get-header pgn "WhiteElo" "?"))
-                        (dom:esc (get-header pgn "WhiteRatingDiff" ""))
-                        (dom:esc (get-header pgn "Black" "Black"))
-                        (dom:esc (get-header pgn "BlackElo" "?"))
-                        (dom:esc (get-header pgn "BlackRatingDiff" ""))
-                        (dom:esc (get-header pgn "Result" "*"))))
+                        (esc (get-header pgn "White" "White"))
+                        (esc (get-header pgn "WhiteElo" "?"))
+                        (esc (get-header pgn "WhiteRatingDiff" ""))
+                        (esc (get-header pgn "Black" "Black"))
+                        (esc (get-header pgn "BlackElo" "?"))
+                        (esc (get-header pgn "BlackRatingDiff" ""))
+                        (esc (get-header pgn "Result" "*"))))
          (html #x❰
            <div class='layout'>
              <div class='cont-board'>
