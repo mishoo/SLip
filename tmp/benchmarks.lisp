@@ -84,3 +84,11 @@
       sum
       (return-from sum-lret
         (sum-lret (1- n) (+ sum n)))))
+
+(defun reader (&optional
+               (filename "lisp/compiler.lisp")
+               (*package* (find-package "%")))
+  (let* ((reader (%:lisp-reader (sl-stream:open-url filename) '%:EOF)))
+    (loop for (line . tok) = (funcall reader '%:NEXT)
+          until (eq tok '%:EOF)
+          count tok)))

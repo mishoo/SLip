@@ -435,6 +435,8 @@
       (with-indent 2 (%pp-body-indent (list form)))
       (%pp-body-indent body))))
 
+;; XXX: CASE and probably a bazillion other macros. :-\
+
 (def-pretty-print (multiple-value-bind destructuring-bind) (names values &rest body)
   (with-indent (%stream-col *pp-stream*)
     (with-parens

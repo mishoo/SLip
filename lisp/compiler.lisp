@@ -446,12 +446,15 @@
            (%stream-next input))
 
          (read-while (pred)
-           (let ((out (%make-text-memory-output-stream)))
-             (let rec ((ch (peek)))
-               (when (and ch (funcall pred ch))
-                 (%stream-put out (next))
-                 (rec (peek))))
-             (%get-output-stream-string out)))
+           (let ((out "")
+                 (ch nil))
+             (tagbody
+              $next
+                (when (and (setq ch (peek))
+                           (funcall pred ch))
+                  (setq out (strcat out (next)))
+                  (go $next)))
+             out))
 
          (croak (msg)
            (when *current-file*
@@ -461,7 +464,13 @@
                              ", col: " (%stream-col input))))
 
          (skip-ws ()
-           (read-while #'whitespacep))
+           (let (ch)
+             (tagbody
+              $next
+                (when (and (setq ch (peek))
+                           (whitespacep ch))
+                  (next)
+                  (go $next)))))
 
          (skip (expected)
            (unless (eq (next) expected)
@@ -469,22 +478,30 @@
 
          (read-escaped (start end inces)
            (skip start)
-           (let ((out (%make-text-memory-output-stream)))
-             (let rec ((ch (next))
-                       (escaped nil))
-               (cond
-                 ((not ch)
-                  (croak "Unterminated string or regexp"))
-                 (escaped
-                  (%stream-put out ch)
-                  (rec (next) nil))
-                 ((eq ch end)
-                  (%get-output-stream-string out))
-                 ((eq ch #\\)
-                  (if inces (%stream-put out #\\))
-                  (rec (next) t))
-                 (t (%stream-put out ch)
-                    (rec (next) nil))))))
+           (let ((out "")
+                 (ch nil)
+                 (escaped nil))
+             (tagbody
+              $next
+                (setq ch (next))
+                (cond
+                  ((not ch)
+                   (croak "Unterminated string or regexp"))
+                  (escaped
+                   (setq out (strcat out ch)
+                         escaped nil)
+                   (go $next))
+                  ((eq ch end)
+                   (go $end))
+                  ((eq ch #\\)
+                   (if inces (setq out (strcat out #\\)))
+                   (setq escaped t)
+                   (go $next))
+                  (t
+                   (setq out (strcat out ch))
+                   (go $next)))
+              $end)
+             out))
 
          (read-string ()
            (read-escaped #\" #\" nil))
@@ -497,24 +514,26 @@
              (make-regexp str (downcase mods))))
 
          (skip-comment ()
-           (let rec ()
-             (when (and (peek) (not (eql (next) #\Newline)))
-               (rec))))
+           (tagbody
+            $next
+              (when (and (peek) (not (eql (next) #\Newline)))
+                (go $next))))
 
          (skip-multiline-comment ()
-           (let rec ()
-             (case (peek)
-               ((nil)
-                (croak "Unfinished multiline comment"))
-               (#\|
-                (next)
-                (cond
-                  ((eql (peek) #\#)
-                   (next))
-                  (t (rec))))
-               (t
-                (next)
-                (rec)))))
+           (tagbody
+            $next
+              (case (peek)
+                ((nil)
+                 (croak "Unfinished multiline comment"))
+                (#\|
+                 (next)
+                 (cond
+                   ((eql (peek) #\#)
+                    (next))
+                   (t (go $next))))
+                (t
+                 (next)
+                 (go $next)))))
 
          (symbol-char-p (ch)
            (not (%memq ch #(#\( #\) #\[ #\] #\{ #\}
@@ -529,38 +548,39 @@
                             #\PARAGRAPH_SEPARATOR
                             #\LINE_SEPARATOR))))
 
-         (read-symbol-name (&optional emb-exp)
+         (read-symbol-name (emb-exp)
            (let ((esc nil)
                  (ch nil)
-                 (out (%make-text-memory-output-stream)))
-             (let rec ()
-               (setq ch (peek))
-               (cond
-                 ((not ch)
-                  (if esc
-                      (croak "Unterminated escaped symbol")
-                      (%get-output-stream-string out)))
-                 ((eql ch #\\)
-                  (next)
-                  (unless (peek)
-                    (croak "EOF after backslash in symbol"))
-                  (%stream-put out (next))
-                  (rec))
-                 ((and (not emb-exp)
-                       (eql ch #\|))
-                  (setq esc (not esc))
-                  (next)
-                  (rec))
-                 (esc
-                  (%stream-put out (next))
-                  (rec))
-                 ((symbol-char-p ch)
-                  (%stream-put out (upcase (next)))
-                  (rec))
-                 (t
-                  (%get-output-stream-string out))))))
+                 (out ""))
+             (tagbody
+              $next
+                (setq ch (peek))
+                (cond
+                  ((not ch)
+                   (when esc
+                     (croak "Unterminated escaped symbol"))
+                   (go $end))
+                  ((eql ch #\\)
+                   (next)
+                   (unless (peek)
+                     (croak "EOF after backslash in symbol"))
+                   (setq out (strcat out (next)))
+                   (go $next))
+                  ((and (not emb-exp)
+                        (eql ch #\|))
+                   (setq esc (not esc))
+                   (next)
+                   (go $next))
+                  (esc
+                   (setq out (strcat out (next)))
+                   (go $next))
+                  ((symbol-char-p ch)
+                   (setq out (strcat out (upcase (next))))
+                   (go $next)))
+              $end)
+             out))
 
-         (read-symbol (&optional emb-exp)
+         (read-symbol (emb-exp)
            (let ((str (read-symbol-name emb-exp)))
              (when (zerop (length str))
                (croak (strcat "Bad character (or reader bug) in read-symbol: " (peek))))
@@ -609,7 +629,7 @@
              (#\/ (read-regexp))
              (#\( (apply #'vector (read-list)))
              (#\' (next) (list 'function (read-token)))
-             (#\: (next) (make-symbol (read-symbol-name)))
+             (#\: (next) (make-symbol (read-symbol-name nil)))
              (#\. (next) (eval (read-token)))
              (#\| (next) (skip-multiline-comment) (read-token))
              ((#\b #\B) (next) (read-base2-number))
@@ -651,19 +671,19 @@
                  (croak (strcat "Reference to undefined label #" ref "#")))))
 
          (read-base2-number ()
-           (let ((digits (read-symbol-name)))
+           (let ((digits (read-symbol-name nil)))
              (if (regexp-test digits #/^[01]+$/)
                  (parse-integer digits 2)
                  (croak (strcat "Bad base2 number: " digits)))))
 
          (read-base8-number ()
-           (let ((digits (read-symbol-name)))
+           (let ((digits (read-symbol-name nil)))
              (if (regexp-test digits #/^[0-7]+$/)
                  (parse-integer digits 8)
                  (croak (strcat "Bad base8 number: " digits)))))
 
          (read-base16-number ()
-           (let ((digits (read-symbol-name)))
+           (let ((digits (read-symbol-name nil)))
              (if (regexp-test digits #/^[0-9a-f]+$/i)
                  (parse-integer digits 16)
                  (croak (strcat "Bad hex number: " digits)))))
@@ -790,21 +810,24 @@
            (let* ((ret (list nil))
                   (p ret))
              (skip #\()
-             (let rec ()
-               (skip-ws)
-               (case (peek)
-                 (#\) (next) (cdr ret))
-                 (#\; (skip-comment) (rec))
-                 (#\.
-                  (next)
-                  (%rplacd p (read-token))
-                  (skip-ws)
-                  (skip #\))
-                  (cdr ret))
-                 ((nil) (croak "Unterminated list"))
-                 (otherwise
-                  (setq p (%rplacd p (cons (read-token) nil)))
-                  (rec))))))
+             (tagbody
+              $next
+                (skip-ws)
+                (case (peek)
+                  (#\) (next) (go $end))
+                  (#\; (skip-comment) (go $next))
+                  (#\.
+                   (next)
+                   (%rplacd p (read-token))
+                   (skip-ws)
+                   (skip #\))
+                   (go $end))
+                  ((nil) (croak "Unterminated list"))
+                  (otherwise
+                   (setq p (%rplacd p (cons (read-token) nil)))
+                   (go $next)))
+              $end)
+             (cdr ret)))
 
          (read-token (&optional emb-exp)
            (skip-ws)
