@@ -1,5 +1,5 @@
 (defpackage :sl-datetime
-  (:use :sl :ffi)
+  (:use :sl :sl-ffi)
   (:export #:datetimep #:from-timestamp #:now #:to-locale-string))
 
 (in-package :sl-datetime)

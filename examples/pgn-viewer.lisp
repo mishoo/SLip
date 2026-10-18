@@ -632,6 +632,10 @@
            <div class='layout'>
              <div class='cont-board'>
                <div class='board _board'>
+                 ❰#.(loop for i across "abcdefgh" strcat
+                          #x❰<div class="notation file file-❰i❱"></div>❱)❱
+                 ❰#.(loop for i across "12345678" strcat
+                          #x❰<div class="notation rank rank-❰i❱"></div>❱)❱
                  <div class='_pieces'></div>
                </div>
              </div>
@@ -659,8 +663,8 @@
                  (when value
                    (when (regexp-test value #/^https?:\/\//)
                      (setf value
-                           #x❰<a target='_blank' href='❰value | dom:esc❱'>\
-                                ❰value | dom:esc❱\
+                           #x❰<a target='_blank' href='❰value | esc❱'>\
+                                ❰value | esc❱\
                               </a>❱))
                    (when trans
                      (setf value (funcall trans value)))

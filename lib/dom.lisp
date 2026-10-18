@@ -1,5 +1,5 @@
 (defpackage :dom
-  (:use #:sl #:ffi)
+  (:use #:sl #:sl-ffi)
   (:shadow #:class-name))
 
 (in-package :dom)

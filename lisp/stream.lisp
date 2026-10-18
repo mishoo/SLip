@@ -102,6 +102,8 @@
   string)
 
 (defun file-position (stream &optional position)
+  (check-type stream stream)
+  (check-type position (or null (integer 0 *)))
   (%stream-pos stream position))
 
 (defun open-url (url &key binary headers method body)

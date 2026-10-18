@@ -1,11 +1,9 @@
 (defpackage :sl-ffi
   (:use :sl :%)
-  (:nicknames :ffi)
+  (:export #:defun-js #:lambda-js #:defun-js/async #:lambda-js/async)
   (:import-from :sl #:with-collectors))
 
 (in-package :sl-ffi)
-
-(export '(defun-js lambda-js defun-js/async lambda-js/async))
 
 (defun to-js-name (name)
   (setf name (downcase (regexp-replace name #/-+/g "_")))

@@ -29,7 +29,7 @@
     .cont-board {
         grid-column: 1;
         grid-row: 2;
-        padding: 16px;
+        padding: 30px 20px;
         overflow: hidden;
         height: 100%;
         aspect-ratio: 1;
@@ -179,22 +179,22 @@
         outline: 2px solid #000;
 
         /* what a magic hack for checkerboard background! */
-        background: 0 0 / 25% 25% repeating-conic-gradient(#00200012 0 25%, #ffe 0 50%);
+        /* cool hack, but apparently expensive; animations are janky in FF at least.
+           the SVG below works much better. */
+        /* background: 0 0 / 25% 25% repeating-conic-gradient(#00200012 0 25%, #ffe 0 50%); */
 
-        /*
-         * background-color: #ffe;
-         * &::before {
-         *     content: "";
-         *     background-image: url("data:image/svg+xml,%3Csvg fill='currentColor' viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M255.9.2h-64v64h64zM0 64.17v64h64v-64zM128 .2H64v64h64zm64 255.9v64h64v-64zM0 192.12v64h64v-64zM383.85.2h-64v64h64zm128 0h-64v64h64zM128 256.1H64v64h64zM511.8 448v-64h-64v64zm0-128v-64h-64v64zM383.85 512h64v-64h-64zm128-319.88v-64h-64v64zM128 512h64v-64h-64zM0 512h64v-64H0zm255.9 0h64v-64h-64zM0 320.07v64h64v-64zm319.88-191.92v-64h-64v64zm-64 128h64v-64h-64zm-64 128v64h64v-64zm128-64h64v-64h-64zm0-127.95h64v-64h-64zm0 191.93v64h64v-64zM64 384.05v64h64v-64zm128-255.9v-64h-64v64zm191.92 255.9h64v-64h-64zm-128-191.93v-64h-64v64zm128-127.95v64h64v-64zm-128 255.9v64h64v-64zm-64-127.95H128v64h64zm191.92 64h64v-64h-64zM128 128.15H64v64h64zm0 191.92v64h64v-64z'/%3E%3C/svg%3E");
-         *     background-repeat: no-repeat;
-         *     background-size: 100% 100%;
-         *     opacity: 0.15;
-         *     display: block;
-         *     position: absolute;
-         *     width: 100%;
-         *     height: 100%;
-         * }
-         */
+        background-color: #fff4e0;
+        &::before {
+            content: "";
+            background-image: url("data:image/svg+xml,%3Csvg fill='currentColor' viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M255.9.2h-64v64h64zM0 64.17v64h64v-64zM128 .2H64v64h64zm64 255.9v64h64v-64zM0 192.12v64h64v-64zM383.85.2h-64v64h64zm128 0h-64v64h64zM128 256.1H64v64h64zM511.8 448v-64h-64v64zm0-128v-64h-64v64zM383.85 512h64v-64h-64zm128-319.88v-64h-64v64zM128 512h64v-64h-64zM0 512h64v-64H0zm255.9 0h64v-64h-64zM0 320.07v64h64v-64zm319.88-191.92v-64h-64v64zm-64 128h64v-64h-64zm-64 128v64h64v-64zm128-64h64v-64h-64zm0-127.95h64v-64h-64zm0 191.93v64h64v-64zM64 384.05v64h64v-64zm128-255.9v-64h-64v64zm191.92 255.9h64v-64h-64zm-128-191.93v-64h-64v64zm128-127.95v64h64v-64zm-128 255.9v64h64v-64zm-64-127.95H128v64h64zm191.92 64h64v-64h-64zM128 128.15H64v64h64zm0 191.92v64h64v-64z'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-size: 100% 100%;
+            opacity: 0.125;
+            display: block;
+            position: absolute;
+            width: 100%;
+            height: 100%;
+        }
 
         .piece {
             position: absolute;
@@ -327,6 +327,46 @@
             }
         }
 
+        .notation {
+            position: absolute;
+            width: 12.5%;
+            height: 12.5%;
+            z-index: 4;
+            font-size: 90%;
+            color: #454;
+            &::after {
+                display: block;
+            }
+            &.file {
+                display: flex;
+                align-items: flex-end;
+                justify-content: center;
+                margin-top: 1.5em;
+            }
+            &.rank {
+                display: flex;
+                align-items: center;
+                justify-content: flex-start;
+                margin-left: -1em;
+            }
+            &.file-a { translate: 0    700%; &::after { content: "a" } }
+            &.file-b { translate: 100% 700%; &::after { content: "b" } }
+            &.file-c { translate: 200% 700%; &::after { content: "c" } }
+            &.file-d { translate: 300% 700%; &::after { content: "d" } }
+            &.file-e { translate: 400% 700%; &::after { content: "e" } }
+            &.file-f { translate: 500% 700%; &::after { content: "f" } }
+            &.file-g { translate: 600% 700%; &::after { content: "g" } }
+            &.file-h { translate: 700% 700%; &::after { content: "h" } }
+            &.rank-1 { translate: 0 700%; &::after { content: "1" } }
+            &.rank-2 { translate: 0 600%; &::after { content: "2" } }
+            &.rank-3 { translate: 0 500%; &::after { content: "3" } }
+            &.rank-4 { translate: 0 400%; &::after { content: "4" } }
+            &.rank-5 { translate: 0 300%; &::after { content: "5" } }
+            &.rank-6 { translate: 0 200%; &::after { content: "6" } }
+            &.rank-7 { translate: 0 100%; &::after { content: "7" } }
+            &.rank-8 { translate: 0 0   ; &::after { content: "8" } }
+        }
+
         &.reverse {
             transform: rotate(-180deg);
             .piece::after {
@@ -339,6 +379,11 @@
                     &[data-piece="R" i] { translate: 70% 0 }
                     &[data-piece="B" i] { translate: -70% 0 }
                     &[data-piece="N" i] { translate: -210% 0 }
+                }
+            }
+            .notation {
+                &::after {
+                    transform: rotate(180deg);
                 }
             }
         }

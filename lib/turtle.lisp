@@ -26,6 +26,7 @@
           set-text-align
           measure-text
           fill-text
+          fill-rect
           set-rotation
           set-scale))
 
@@ -280,3 +281,45 @@
           (%dom-set-rotation *context* (- (- (orientation-radians) +PI2+)))
           (%dom-fill-text *context* text 0 0))
       (%dom-restore *context*))))
+
+(defun-js fill-rect (x y w h &optional (context *context*))
+  "context.fillRect(x, y, w, h)")
+
+(defun-js fill-circle (x y radius &optional (context *context*))
+  "context.beginPath();
+   context.arc(x, y, radius, 0, 2 * Math.PI);
+   context.fill();")
+
+(defparameter *heart-const* 0)
+
+(defun heart ()
+  (sl-thread:without-interrupts
+    (let* ((w (%dom-canvas-width *canvas*))
+           (h (%dom-canvas-height *canvas*))
+           (p (/ (min w h) 4)))
+      (%dom-clear *canvas*)
+      (loop for i from 0 below 1.65 by 0.0004
+            for j = 1 then (- j)
+            for x = (* p j i)
+            for y = (+ (/ h 10)
+                       (* p
+                          (- (* (sqrt (cos i))
+                                (cos (* *heart-const* i)))
+                             (sqrt i))))
+            do (fill-circle x y 1.5)))))
+
+(defun test-heart ()
+  (with-canvas
+    (sl-thread:make-thread
+     (lambda ()
+       (setf *heart-const* 0)
+       (init-canvas 600 600)
+       (%dom-set-scale *context* 1 -1)
+       (%dom-set-fill *context* "#cc2222")
+       (loop while *canvas*
+             while (< *heart-const* 340)
+             do
+             (heart)
+             (incf *heart-const* 0.4)
+             (sleep 0.016))
+       (format t "Stopped~%")))))
