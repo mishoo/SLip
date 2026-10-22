@@ -1418,7 +1418,7 @@ export class LispMachine {
     loop() {
         try {
             while (this.pc >= 0 && this.pc < this.code.length) {
-                vmrun(this);
+                OP_RUN[this.code[this.pc++]](this);
             }
         } catch(ex) {
             if (ex instanceof LispPrimitiveError) {
@@ -1504,7 +1504,7 @@ export class LispMachine {
                 this.status = STATUS_FINISHED;
                 break;
             }
-            vmrun(this);
+            OP_RUN[this.code[this.pc++]](this);
             if (this.status !== STATUS_RUNNING) break;
         }
     }
@@ -1572,7 +1572,7 @@ function error(msg) {
     throw new LispPrimitiveError(msg);
 }
 
-let OP_RUN = [
+var OP_RUN = [
     /*OP.NOP*/
     () => {},
 
@@ -2385,7 +2385,3 @@ let OP_RUN = [
     },
 
 ];
-
-function vmrun(m) {
-    return OP_RUN[m.code[m.pc++]](m);
-}

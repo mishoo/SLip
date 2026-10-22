@@ -92,3 +92,6 @@
     (loop for (line . tok) = (funcall reader '%:NEXT)
           until (eq tok '%:EOF)
           count tok)))
+
+(defun relative-improvement (ref val)
+  (- 100 (/ (* 100 val) ref)))
