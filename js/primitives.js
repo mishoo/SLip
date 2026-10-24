@@ -28,7 +28,7 @@ import {
     LispTextStream,
 } from "./streams.js";
 import { LispPrimitiveError } from "./error.js";
-import { LispMachine, OP } from "./machine.js";
+import { LispMachine, OP, OP_RUN } from "./machine.js";
 import { repeat_string, UNICODE } from "./utils.js";
 import { Values } from "./stack.js";
 
@@ -125,6 +125,16 @@ function boxit(stuff) {
 
 var PRIMITIVES_XREF = [];
 
+function PRIM(m) {
+    let func = m.code[m.pc++];
+    let ret = func(m, m.n_args);
+    if (ret instanceof Promise) {
+        m.process.pause();
+    } else if (ret !== undefined) {
+        m.push(ret);
+    }
+}
+
 function defp(name, seff, func) {
     name = name.toUpperCase();
     var sym = BASE_PACK.intern(name);
@@ -134,7 +144,7 @@ function defp(name, seff, func) {
     });
     sym.primitive = func;
     sym.setv(LispSymbol.PROP_SIDE_EFFECTS, seff);
-    sym.function = new LispClosure([ OP.PRIM, sym, -1, OP.RET ], sym);
+    sym.function = new LispClosure([ PRIM, func, OP_RUN[OP.RET] ], sym);
     ALL_PRIMITIVES = new LispCons(sym, ALL_PRIMITIVES);
 
     // add XREF info

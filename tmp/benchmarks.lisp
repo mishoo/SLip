@@ -27,6 +27,18 @@
       (+ (fib (- n 1))
          (fib (- n 2)))))
 
+(defun fib-opt (&optional n)
+  (if (<= n 2)
+      n
+      (+ (fib-opt (- n 1))
+         (fib-opt (- n 2)))))
+
+(defun fib-key (&key n)
+  (if (<= n 2)
+      n
+      (+ (fib-key :n (- n 1))
+         (fib-key :n (- n 2)))))
+
 (defun test-timers ()
   (let ((finished nil)
         (count 0))

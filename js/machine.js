@@ -238,6 +238,8 @@ const OP_LEN = [
     1 /* CASE */,
 ];
 
+const OP_REV = Object.keys(OP);
+
 export function want_bound(name, val) {
     if (val === undefined) error(`Symbol ${dump(name)} not bound`);
     return val;
@@ -544,7 +546,7 @@ var optimize = (function(){
             }
             break;
           case "PRIM":
-            if (el[1].pak === BASE_PACK) {
+            if (el[1].pak === BASE_PACK && el[2] >= 0) {
                 if (/^C[AD]{1,4}R$/.test(el[1].name) && el[2] == 1) {
                     code.splice(i, 1, [ el[1].name ]);
                     return true;
@@ -837,6 +839,9 @@ function constantp(x) {
 }
 
 function op_has_label(op) {
+    if (typeof op === "function") {
+        op = OP_RUN.indexOf(op);
+    }
     switch (op) {
       case OP.JUMP: case "JUMP":
       case OP.TJUMP: case "TJUMP":
@@ -871,7 +876,9 @@ function assemble(code) {
         }
     }
     for (let i = 0; i < ret.length;) {
-        let op = ret[i++];
+        let op = ret[i];
+        ret[i] = OP_RUN[op];
+        i++;
         switch (op) {
           case OP.FN:
             ret[i] = assemble(ret[i]);
@@ -893,6 +900,9 @@ function assemble(code) {
 function relocate(code, offset) {
     for (let i = 0; i < code.length;) {
         let op = code[i++];
+        if (typeof op === "function") {
+            op = OP_RUN.indexOf(op);
+        }
         if (op_has_label(op)) {
             if (Array.isArray(code[i])) {
                 code[i].forEach((addr, i, a) => a[i] = addr + offset);
@@ -983,8 +993,6 @@ function dump(thing, dumped = new Map()) {
     }(thing);
 }
 
-const OP_REV = Object.keys(OP);
-
 export function disassemble(code) {
     let lab = 0;
     let dump_cache = new Map();
@@ -992,6 +1000,9 @@ export function disassemble(code) {
         let labels = Object.create(null);
         for (let i = 0; i < code.length;) {
             let op = code[i++];
+            if (typeof op === "function") {
+                op = OP_RUN.indexOf(op);
+            }
             if (op_has_label(op)) {
                 let addr = code[i];
                 if (Array.isArray(addr)) {
@@ -1012,6 +1023,9 @@ export function disassemble(code) {
         for (let i = 0; i < code.length;) {
             let l = labels[i] || "";
             let op = code[i++];
+            if (typeof op === "function") {
+                op = OP_RUN.indexOf(op);
+            }
             if (l) l += ":";
             let data;
             let opcode = OP_REV[op];
@@ -1222,6 +1236,8 @@ function serialize_const(val, cache, refd) {
             }
         }
         if (typeof val === "function") {
+            let op = OP_RUN.indexOf(val);
+            if (op >= 0) return String(op);
             let q = maybe_cached(val);
             if (q) return q;
             if (just_cached(val)) {
@@ -1322,7 +1338,20 @@ export function unserialize(code) {
     names.push("DOT"); values.push(LispCons.DOT);
     var func = new Function("return function(" + names.join(",") + "){return [" + code + "]}")();
     code = func(...values);
+    instructize(code);
     return code;
+}
+
+function instructize(code) {
+    for (let i = 0; i < code.length;) {
+        let op = code[i];
+        code[i] = OP_RUN[op];
+        i++;
+        if (op === OP.FN) {
+            instructize(code[i]);
+        }
+        i += OP_LEN[op];
+    }
 }
 
 function find_binding(env, symbol) {
@@ -1424,7 +1453,7 @@ export class LispMachine {
     loop() {
         try {
             while (this.pc >= 0 && this.pc < this.code.length) {
-                OP_RUN[this.code[this.pc++]](this);
+                this.code[this.pc++](this);
             }
         } catch(ex) {
             if (ex instanceof LispPrimitiveError) {
@@ -1510,7 +1539,7 @@ export class LispMachine {
                 this.status = STATUS_FINISHED;
                 break;
             }
-            OP_RUN[this.code[this.pc++]](this);
+            this.code[this.pc++](this);
             if (this.status !== STATUS_RUNNING) break;
         }
     }
@@ -1570,15 +1599,11 @@ function eq(a, b) {
         || a === b;
 }
 
-let CC_CODE = assemble([
-    ["SETCC"],
-]);
-
 function error(msg) {
     throw new LispPrimitiveError(msg);
 }
 
-var OP_RUN = [
+export var OP_RUN = [
     /*OP.NOP*/
     () => {},
 
@@ -1843,7 +1868,6 @@ var OP_RUN = [
     (m) => {
         let name = m.code[m.pc++];
         let nargs = m.code[m.pc++];
-        if (nargs === -1) nargs = m.n_args;
         let ret = name.primitive(m, nargs);
         if (ret instanceof Promise) {
             m.process.pause();
@@ -2077,13 +2101,11 @@ var OP_RUN = [
         let kl = key ? key.length : 0;
         let n = m.n_args;
         let frame_len = required + 2 * optional + rest + 2 * kl;
-        let min = required;
-        let max = rest || key || allow_other_keys ? false : required + optional;
         if (n < required) {
-            error(`${dump(m.fn_name('XARGS'))}: Expecting at least ${min} arguments`);
+            error(`${dump(m.fn_name('XARGS'))}: Expecting at least ${required} arguments`);
         }
-        if (max !== false && n > max) {
-            error(`${dump(m.fn_name('XARGS'))}: Expecting at most ${max} arguments`);
+        if (!(rest || key || allow_other_keys) && n > (required + optional)) {
+            error(`${dump(m.fn_name('XARGS'))}: Expecting at most ${required + optional} arguments`);
         }
         let frame = new Array(frame_len).fill(false);
         let stack = m.stack.pop_frame(n);
@@ -2105,8 +2127,8 @@ var OP_RUN = [
                     error(`${dump(m.fn_name('XARGS'))}: Odd number of &key arguments`);
                 }
                 let unknown = false, s_aok_seen = false;
-                for (let s = i; s < n; s += 2) {
-                    let argname = stack[s], argval = stack[s + 1];
+                while (i < n) {
+                    let argname = stack[i++], argval = stack[i++];
                     if (argname === S_ALLOW_OTHER_KEYS) {
                         if (!s_aok_seen) {
                             s_aok_seen = true;
@@ -2120,9 +2142,9 @@ var OP_RUN = [
                         if (argname !== S_ALLOW_OTHER_KEYS) {
                             unknown = new LispCons(argname, unknown);
                         }
-                    } else if (!frame[index + (ki << 1)]) {
-                        frame[index + (ki << 1)] = true;
-                        frame[index + (ki << 1) + 1] = argval;
+                    } else if (!frame[index + (ki <<= 1)]) {
+                        frame[index + ki] = true;
+                        frame[index + ki + 1] = argval;
                     }
                 }
                 if (allow_other_keys === false && unknown !== false) {
@@ -2391,3 +2413,5 @@ var OP_RUN = [
     },
 
 ];
+
+var CC_CODE = [ OP_RUN[OP.SETCC] ];
