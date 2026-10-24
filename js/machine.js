@@ -1153,7 +1153,13 @@ function serialize_const(val, cache, refd) {
             return `c(${LispChar.sanitize(JSON.stringify(val.value))})`;
         }
         if (val instanceof RegExp) {
-            return val.toString();
+            let q = maybe_cached(val);
+            if (q) return q;
+            if (just_cached(val)) {
+                return `V(${val.toString()})`;
+            } else {
+                return val.toString();
+            }
         }
         if (val instanceof LispCons) {
             let q = maybe_cached(val);
