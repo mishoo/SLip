@@ -1752,7 +1752,7 @@
            ;; generate cases array and jumptable (addrs), as well as code for
            ;; handling each case.
            (with-seq-output <<
-             (catch 'done
+             (block done
                (foreach (cddr form)
                  (lambda (x)
                    (when (car x)
@@ -1788,7 +1788,7 @@
                              (vector (vector "JUMP" end-addr))))
                        ;; if we compiled the default case, we can stop.
                        (when def-addr
-                         (throw 'done nil)))))))
+                         (return-from done nil)))))))
              ;; when no default case was present, we generate one which
              ;; returns NIL, or calls %ECASE-ERROR (if the form was ECASE).
              (unless def-addr
@@ -1816,8 +1816,7 @@
       ;; final code now.
       (with-seq-output <<
         (<< expr-code
-            (vector (vector "CONST" cases)
-                    (vector "CASE" addrs))
+            (vector (vector "CASE" addrs cases))
             body-code
             (when more?
               (vector end-addr)))))))

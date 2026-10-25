@@ -17,7 +17,7 @@
           clipboard-write-text offset-width offset-height offset-left offset-top
           offset-parent client-width client-height client-left client-top scroll-left
           scroll-top scroll-width scroll-height focus key client-x client-y trigger
-          make-dialog close-dialog load-css style esc))
+          make-dialog close-dialog load-css style esc width height))
 
 (defconstant document ((lambda-js () "return document")))
 (defconstant document-element ((lambda-js () "return document.documentElement")))
@@ -26,12 +26,14 @@
   `(defun-js ,name (element)
      ,(format nil "return element.~A" prop)))
 
+(defmacro define-simple-setter (name &optional (prop (%:%js-camelcase-name name)))
+  `(defun-js (setf ,name) (value element)
+     ,(format nil "return element.~A = value" prop)))
+
 (defmacro define-simple-accessor (name &optional (prop (%:%js-camelcase-name name)))
   `(progn
-     (defun-js ,name (element)
-       ,(format nil "return element.~A" prop))
-     (defun-js (setf ,name) (value element)
-       ,(format nil "return element.~A = value" prop))))
+     (define-simple-getter ,name ,prop)
+     (define-simple-setter ,name ,prop)))
 
 (defun-js elementp (thing) "return thing instanceof Element")
 
@@ -188,7 +190,9 @@
 (define-simple-accessor outer-html "outerHTML")
 (define-simple-getter trigger-reflow "offsetWidth")
 (define-simple-getter offset-width)
+(define-simple-accessor width)
 (define-simple-getter offset-height)
+(define-simple-accessor height)
 (define-simple-getter offset-left)
 (define-simple-getter offset-top)
 (define-simple-getter offset-parent)

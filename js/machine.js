@@ -235,7 +235,7 @@ const OP_LEN = [
     0 /* BNOT */,
     2 /* LDB */,
     2 /* DPB */,
-    1 /* CASE */,
+    2 /* CASE */,
 ];
 
 const OP_REV = Object.keys(OP);
@@ -1040,7 +1040,10 @@ export function disassemble(code) {
               default:
                 if (op_has_label(op)) {
                     if (Array.isArray(code[i])) {
-                        data = dump(code[i].map(addr => labels[addr]));
+                        data = dump(code[i].map(addr => labels[addr])) +
+                            code.slice(i + 1, i + OP_LEN[op]).map(el =>
+                                "\n" + pad_string("", INDENT_LEVEL * (level + 2)) + "... "
+                                    + dump(el)).join("");
                     } else {
                         data = [labels[code[i]], ...code.slice(i + 1, i + OP_LEN[op])].map(el =>
                             pad_string(dump(el), 8)).join("");
@@ -2402,7 +2405,7 @@ export var OP_RUN = [
     /*OP.CASE*/
     (m) => {
         let jumptable = m.code[m.pc++];
-        let cases = m.pop();
+        let cases = m.code[m.pc++];
         let value = m.pop();
         let idx = cases.indexOf(value) + 1;
         if (idx === 0) {
