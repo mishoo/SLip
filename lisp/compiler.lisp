@@ -445,8 +445,8 @@
   (let ((input (if (stringp input)
                    (%make-text-memory-input-stream input)
                    input))
-        (references (make-hash))
-        (*current-ref* nil))
+        (references nil)
+        (toplevel-pos nil))
     (labels
         ((peek ()
            (%stream-peek input))
@@ -854,7 +854,7 @@
                   ((eq +done-list+ tok)
                    (go $end))
                   ((eq +dot-symbol+ tok)
-                   (%rplacd p (read-token nil))
+                   (%rplacd p (read-token))
                    (unless (eq +done-list+ (read-token nil #\)))
                      (error/wp "Bad dotted list"))
                    (go $end))
@@ -864,6 +864,10 @@
                    (go $next)))
               $end)
              (cdr ret)))
+
+         (set-toplevel-pos ()
+           (unless toplevel-pos
+             (setq toplevel-pos (%stream-line input))))
 
          (read-token (&optional emb-exp end-list)
            (skip-ws)
@@ -884,7 +888,7 @@
                 (case ch
                   (#\; (skip-comment) (read-token emb-exp end-list))
                   (#\" (read-string))
-                  (#\( (read-list))
+                  (#\( (set-toplevel-pos) (read-list))
                   (#\# (read-sharp emb-exp end-list))
                   (#\` (read-quasiquote))
                   (#\, (read-comma))
@@ -898,22 +902,19 @@
                      sym)))))))
 
          (read-toplevel ()
-           (let fwd ()
-             (skip-ws)
-             (when (eq (peek) #\;)
-               (skip-comment)
-               (fwd)))
-           (cons (%stream-line input)
-                 (read-token)))
+           (setq references (make-hash)
+                 toplevel-pos nil)
+           (let* ((*in-qq* nil)
+                  (*current-ref* nil)
+                  (tok (read-token)))
+             (cons toplevel-pos tok)))
 
          (the-reader (what)
-           (let ((*current-ref* nil))
-             (case what
-               (next (let ((*in-qq* nil))
-                       (read-toplevel)))
-               (pos (%stream-pos input))
-               (col (%stream-col input))
-               (line (%stream-line input))))))
+           (case what
+             (next (read-toplevel))
+             (pos (%stream-pos input))
+             (col (%stream-col input))
+             (line (%stream-line input)))))
 
       #'the-reader)))
 
