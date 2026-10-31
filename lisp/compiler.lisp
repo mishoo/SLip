@@ -439,6 +439,8 @@
        (ref-set *current-ref* $val)
        (setq *current-ref* nil))
      $val))
+(defconstant +done-list+ (list '+done-list+))
+(defconstant +dot-symbol+ (list '+dot-symbol+))
 (defun lisp-reader (input eof)
   (let ((input (if (stringp input)
                    (%make-text-memory-input-stream input)
@@ -593,6 +595,8 @@
                (croak (strcat "Bad character (or reader bug) in read-symbol: " (peek))))
              (or (and (regexp-test str #/^[+-]?[0-9]*\.?[0-9]*$/)
                       (parse-number str))
+                 (and (string= str ".")
+                      +dot-symbol+)
                  (aif (regexp-exec str #/^(.*?)(::?)(.*)$/)
                       (let ((pak (elt it 1))
                             (sym (elt it 3))
@@ -629,21 +633,7 @@
                  (code-char (parse-integer (substr name 1) 16))
                  (name-char name))))
 
-         (read-vector ()
-           (skip #\()
-           (let ((v (maybe-set-ref (vector))))
-             (tagbody
-              $next
-                (skip-ws)
-                (when (eq #\) (peek))
-                  (go $end))
-                (vector-push (read-token) v)
-                (go $next)
-              $end)
-             (skip #\))
-             v))
-
-         (read-sharp ()
+         (read-sharp (emb-exp end-list)
            (skip #\#)
            (case (peek)
              (#\\ (next) (read-char))
@@ -652,7 +642,7 @@
              (#\' (next) (list 'function (read-token)))
              (#\: (next) (make-symbol (read-symbol-name nil)))
              (#\. (next) (eval (read-token)))
-             (#\| (next) (skip-multiline-comment) (read-token))
+             (#\| (next) (skip-multiline-comment) (read-token emb-exp end-list))
              ((#\b #\B) (next) (read-base2-number))
              ((#\o #\O) (next) (read-base8-number))
              ((#\x #\X)
@@ -834,51 +824,78 @@
                (otherwise
                 (read-embedded-filters exp)))))
 
+         (read-vector ()
+           (skip #\()
+           (let ((v (maybe-set-ref (vector)))
+                 (tok nil))
+             (tagbody
+              $next
+                (setq tok (read-token nil #\)))
+                (cond
+                  ((eq +done-list+ tok)
+                   (go $end))
+                  ((eq +dot-symbol+ tok)
+                   (error/wp "Bad dot in constant vector"))
+                  (t
+                   (vector-push tok v)
+                   (go $next)))
+              $end)
+             v))
+
          (read-list ()
            (let* ((ret (list nil))
-                  (p ret))
+                  (p ret)
+                  (tok nil))
              (skip #\()
              (tagbody
               $next
-                (skip-ws)
-                (case (peek)
-                  (#\) (next) (go $end))
-                  (#\; (skip-comment) (go $next))
-                  (#\.
-                   (next)
-                   (%rplacd p (read-token))
-                   (skip-ws)
-                   (skip #\))
+                (setq tok (read-token nil #\)))
+                (cond
+                  ((eq +done-list+ tok)
                    (go $end))
-                  ((nil) (croak "Unterminated list"))
-                  (otherwise
-                   (setq p (%rplacd p (cons (read-token) nil)))
+                  ((eq +dot-symbol+ tok)
+                   (%rplacd p (read-token nil))
+                   (unless (eq +done-list+ (read-token nil #\)))
+                     (error/wp "Bad dotted list"))
+                   (go $end))
+                  (t
+                   (setq p (%rplacd p (cons tok nil)))
                    (maybe-set-ref p)
                    (go $next)))
               $end)
              (cdr ret)))
 
-         (read-token (&optional emb-exp)
+         (read-token (&optional emb-exp end-list)
            (skip-ws)
-           (let ((reader (and *read-table* (gethash (peek) *read-table*))))
+           (let ((ch (peek))
+                 (reader nil))
              (cond
-               (reader
+               ((not ch) eof)
+               ((setq reader (and *read-table* (gethash ch *read-table*)))
                 (multiple-value-bind (token decline)
                     (funcall reader input (next) #'the-reader)
                   (if decline
-                      (read-token)
+                      (read-token emb-exp end-list)
                       token)))
+               ((eq ch end-list)
+                (next)
+                +done-list+)
                (t
-                (case (peek)
-                  (#\; (skip-comment) (read-token))
+                (case ch
+                  (#\; (skip-comment) (read-token emb-exp end-list))
                   (#\" (read-string))
                   (#\( (read-list))
-                  (#\# (read-sharp))
+                  (#\# (read-sharp emb-exp end-list))
                   (#\` (read-quasiquote))
                   (#\, (read-comma))
                   ((#\' #\’) (next) (read-quote))
                   ((nil) eof)
-                  (otherwise (read-symbol emb-exp)))))))
+                  (otherwise
+                   (let ((sym (read-symbol emb-exp)))
+                     (when (and (eq +dot-symbol+ sym)
+                                (not end-list))
+                       (error/wp "Unexpected DOT."))
+                     sym)))))))
 
          (read-toplevel ()
            (let fwd ()
