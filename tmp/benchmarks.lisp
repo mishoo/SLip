@@ -27,7 +27,7 @@
       (+ (fib (- n 1))
          (fib (- n 2)))))
 
-(defun fib-opt (&optional n)
+(defun fib-opt (&optional (n 32))
   (if (<= n 2)
       n
       (+ (fib-opt (- n 1))
