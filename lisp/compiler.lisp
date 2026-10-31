@@ -431,13 +431,20 @@
 
 ;;;; parser/compiler
 
-(defvar in-qq)
-
+(defvar *in-qq*)
+(defvar *current-ref*)
+(defmacro maybe-set-ref (&body body)
+  `(let (($val (progn ,@body)))
+     (when *current-ref*
+       (ref-set *current-ref* $val)
+       (setq *current-ref* nil))
+     $val))
 (defun lisp-reader (input eof)
   (let ((input (if (stringp input)
                    (%make-text-memory-input-stream input)
                    input))
-        (references (make-hash)))
+        (references (make-hash))
+        (*current-ref* nil))
     (labels
         ((peek ()
            (%stream-peek input))
@@ -622,12 +629,26 @@
                  (code-char (parse-integer (substr name 1) 16))
                  (name-char name))))
 
+         (read-vector ()
+           (skip #\()
+           (let ((v (maybe-set-ref (vector))))
+             (tagbody
+              $next
+                (skip-ws)
+                (when (eq #\) (peek))
+                  (go $end))
+                (vector-push (read-token) v)
+                (go $next)
+              $end)
+             (skip #\))
+             v))
+
          (read-sharp ()
            (skip #\#)
            (case (peek)
              (#\\ (next) (read-char))
              (#\/ (read-regexp))
-             (#\( (apply #'vector (read-list)))
+             (#\( (read-vector))
              (#\' (next) (list 'function (read-token)))
              (#\: (next) (make-symbol (read-symbol-name nil)))
              (#\. (next) (eval (read-token)))
@@ -646,7 +667,8 @@
                 (case (peek)
                   (#\=
                    (next)
-                   (ref-set ref (read-token)))
+                   (let ((*current-ref* ref))
+                     (maybe-set-ref (read-token))))
                   (#\#
                    (next)
                    (ref-get ref))
@@ -689,26 +711,32 @@
                  (croak (strcat "Bad hex number: " digits)))))
 
          (read-quote ()
-           `(quote ,(read-token)))
+           (let ((val (maybe-set-ref (list 'quote))))
+             (%rplacd val (list (read-token)))
+             val))
 
          (read-quasiquote ()
            (skip #\`)
            (skip-ws)
-           (if (%memq (peek) "(`',")
-               (let* ((qq (list nil))
-                      (in-qq (cons qq in-qq))
-                      (token (read-token)))
-                 (if (car qq)
-                     (list 'quasiquote token)
-                     (list 'quote token)))
-               (list 'quote (read-token))))
+           (cond
+             ((%memq (peek) "(`',")
+              (let* ((qq (list nil))
+                     (*in-qq* (cons qq *in-qq*))
+                     (val (maybe-set-ref (list nil))))
+                (%rplacd val (list (read-token)))
+                (if (car qq)
+                    (%rplaca val 'quasiquote)
+                    (%rplaca val 'quote))
+                val))
+             (t
+              (list 'quote (read-token)))))
 
          (read-comma ()
-           (unless in-qq (croak "Comma outside quasiquote"))
+           (unless *in-qq* (croak "Comma outside quasiquote"))
            (skip #\,)
            (skip-ws)
-           (let ((qq (car in-qq))
-                 (in-qq (cdr in-qq)))
+           (let ((qq (car *in-qq*))
+                 (*in-qq* (cdr *in-qq*)))
              (%rplaca qq t)
              (if (eq (peek) #\@)
                  (progn (next)
@@ -825,6 +853,7 @@
                   ((nil) (croak "Unterminated list"))
                   (otherwise
                    (setq p (%rplacd p (cons (read-token) nil)))
+                   (maybe-set-ref p)
                    (go $next)))
               $end)
              (cdr ret)))
@@ -861,12 +890,13 @@
                  (read-token)))
 
          (the-reader (what)
-           (case what
-             (next (let ((in-qq nil))
-                     (read-toplevel)))
-             (pos (%stream-pos input))
-             (col (%stream-col input))
-             (line (%stream-line input)))))
+           (let ((*current-ref* nil))
+             (case what
+               (next (let ((*in-qq* nil))
+                       (read-toplevel)))
+               (pos (%stream-pos input))
+               (col (%stream-col input))
+               (line (%stream-line input))))))
 
       #'the-reader)))
 
