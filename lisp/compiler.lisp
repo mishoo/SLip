@@ -1692,11 +1692,13 @@
 
     ((and (consp form)
           (eq 'quote (car form))
+          (listp (cdr form))
           (null (cddr form)))
      (values t (cadr form)))
 
     ((and (consp form)
           (eq 'progn (car form))
+          (listp (cdr form))
           (null (cddr form)))
      (constant-value (cadr form)))
 

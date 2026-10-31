@@ -252,7 +252,7 @@
   (cond
     ((consp thing)
      (let ((printer (getf *pretty-printers* (car thing))))
-       (if printer
+       (if (and printer (listp (cdr thing)))
            (apply printer thing)
            (%pp-list thing t))))
     ((symbolp thing)
