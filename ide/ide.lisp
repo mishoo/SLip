@@ -220,3 +220,5 @@
      (let ((*package* (find-package :sl-user))
            (*read-table* *read-table*))
        (loop (%receive *handlers*))))))
+
+(push :YMACS *features*)

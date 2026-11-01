@@ -56,6 +56,9 @@ import "../js/primitives.js";
             document.body.style.padding = "2em";
             document.body.style.whiteSpace = "pre";
             document.body.style.fontFamily = "monospace";
+            document.body.style.backgroundColor = "white";
+            document.body.style.color = "black";
+            document.body.style.transition = "0.36s";
             [
                 LispSymbol.get("*STANDARD-OUTPUT*"),
                 LispSymbol.get("*ERROR-OUTPUT*"),
@@ -80,6 +83,8 @@ import "../js/primitives.js";
                         if (ev.key == "Enter") {
                             window.location.replace(document.referrer);
                         } else if (ev.key.toLowerCase() == "t") {
+                            document.body.style.backgroundColor = "#222";
+                            document.body.style.color = "#2e2";
                             let p = new LispProcess(machine, LispSymbol.get("LOAD").function, false, "test/all.lisp");
                             p.watchers.push({
                                 resume() {

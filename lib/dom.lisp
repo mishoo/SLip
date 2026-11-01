@@ -355,7 +355,7 @@
   link.href = url + '?kc=' + Date.now();
 ")
 
-;;; this is for ide/Ymacs
+#+YMACS  ;;; this is for ide/Ymacs
 (defun-js make-dialog (width height &key content class-name) "
   let dlg = YMACS.makeDialog({
     width, height, content,
@@ -369,6 +369,7 @@
   return el;
 ")
 
+#+YMACS
 (defun-js close-dialog (dlg)
   "dlg._ymacs_object.close()")
 

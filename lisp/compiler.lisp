@@ -429,10 +429,12 @@
 
 (defconstant +keyword-package+ (find-package "KEYWORD"))
 
-;;;; parser/compiler
+;;; BEGIN: reader
 
 (defvar *in-qq*)
 (defvar *current-ref*)
+(defparameter *read-suppress* nil)
+(defglobal *features* nil)
 (defmacro maybe-set-ref (&body body)
   `(let (($val (progn ,@body)))
      (when *current-ref*
@@ -441,6 +443,7 @@
      $val))
 (defconstant +done-list+ (list '+done-list+))
 (defconstant +dot-symbol+ (list '+dot-symbol+))
+
 (defun lisp-reader (input eof)
   (let ((input (if (stringp input)
                    (%make-text-memory-input-stream input)
@@ -593,10 +596,11 @@
            (let ((str (read-symbol-name emb-exp)))
              (when (zerop (length str))
                (croak (strcat "Bad character (or reader bug) in read-symbol: " (peek))))
-             (or (and (regexp-test str #/^[+-]?[0-9]*\.?[0-9]*$/)
-                      (parse-number str))
-                 (and (string= str ".")
+             (or (and (string= str ".")
                       +dot-symbol+)
+                 *read-suppress*
+                 (and (regexp-test str #/^[+-]?[0-9]*\.?[0-9]*$/)
+                      (parse-number str))
                  (aif (regexp-exec str #/^(.*?)(::?)(.*)$/)
                       (let ((pak (elt it 1))
                             (sym (elt it 3))
@@ -629,9 +633,44 @@
                                                  (char<= #\0 ch #\9)
                                                  (eq ch #\-)
                                                  (eq ch #\_)))))))
-             (if (regexp-test name #/^U[0-9a-f]{4}$/i)
-                 (code-char (parse-integer (substr name 1) 16))
-                 (name-char name))))
+             (or (if (regexp-test name #/^U[0-9a-f]{4}$/i)
+                     (code-char (parse-integer (substr name 1) 16))
+                     (name-char name))
+                 *read-suppress*
+                 (croak (strcat "Invalid character " name)))))
+
+         (feature-or (exps)
+           (cond
+             ((null exps) nil)
+             ((null (cdr exps))
+              (test-feature (car exps)))
+             (t
+              (or (test-feature (car exps))
+                  (feature-or (cdr exps))))))
+
+         (feature-and (exps)
+           (cond
+             ((null exps) t)
+             ((null (cdr exps))
+              (test-feature (car exps)))
+             (t
+              (and (test-feature (car exps))
+                   (feature-and (cdr exps))))))
+
+         (test-feature (test)
+           (cond
+             ((atom test)
+              (%memq test *features*))
+             (t
+              (case (car test)
+                ((not)
+                 (not (test-feature (cadr test))))
+                ((or)
+                 (feature-or (cdr test)))
+                ((and)
+                 (feature-and (cdr test)))
+                (otherwise
+                 (croak (strcat "Unsupported feature test " (car test))))))))
 
          (read-sharp (emb-exp end-list)
            (skip #\#)
@@ -641,8 +680,40 @@
              (#\( (read-vector))
              (#\' (next) (list 'function (read-token)))
              (#\: (next) (make-symbol (read-symbol-name nil)))
-             (#\. (next) (eval (read-token)))
+             (#\.
+              (next)
+              (let ((tok (read-token)))
+                (unless *read-suppress*
+                  (eval tok))))
              (#\| (next) (skip-multiline-comment) (read-token emb-exp end-list))
+             (#\+
+              (next)
+              (cond (*read-suppress*
+                     (read-token)
+                     (read-token)
+                     nil)
+                    ((test-feature
+                      (let ((*package* #.+keyword-package+))
+                        (read-token)))
+                     (read-token))
+                    (t
+                     (let ((*read-suppress* t))
+                       (read-token))
+                     (read-token))))
+             (#\-
+              (next)
+              (cond (*read-suppress*
+                     (read-token)
+                     (read-token)
+                     nil)
+                    ((not (test-feature
+                           (let ((*package* #.+keyword-package+))
+                             (read-token))))
+                     (read-token))
+                    (t
+                     (let ((*read-suppress* t))
+                       (read-token))
+                     (read-token))))
              ((#\b #\B) (next) (read-base2-number))
              ((#\o #\O) (next) (read-base8-number))
              ((#\x #\X)
@@ -680,25 +751,29 @@
                (gethash ref references)
              (if found
                  val
-                 (croak (strcat "Reference to undefined label #" ref "#")))))
+                 (unless *read-suppress*
+                   (croak (strcat "Reference to undefined label #" ref "#"))))))
 
          (read-base2-number ()
            (let ((digits (read-symbol-name nil)))
              (if (regexp-test digits #/^[01]+$/)
                  (parse-integer digits 2)
-                 (croak (strcat "Bad base2 number: " digits)))))
+                 (unless *read-suppress*
+                   (croak (strcat "Bad base2 number: " digits))))))
 
          (read-base8-number ()
            (let ((digits (read-symbol-name nil)))
              (if (regexp-test digits #/^[0-7]+$/)
                  (parse-integer digits 8)
-                 (croak (strcat "Bad base8 number: " digits)))))
+                 (unless *read-suppress*
+                   (croak (strcat "Bad base8 number: " digits))))))
 
          (read-base16-number ()
            (let ((digits (read-symbol-name nil)))
              (if (regexp-test digits #/^[0-9a-f]+$/i)
                  (parse-integer digits 16)
-                 (croak (strcat "Bad hex number: " digits)))))
+                 (unless *read-suppress*
+                   (croak (strcat "Bad hex number: " digits))))))
 
          (read-quote ()
            (let ((val (maybe-set-ref (list 'quote))))
@@ -812,7 +887,8 @@
                ((symbolp filter)
                 (setq exp `(,filter ,exp)))
                (t
-                (croak (strcat "Invalid filter" (%dump filter)))))
+                (unless *read-suppress*
+                  (croak (strcat "Invalid filter" (%dump filter))))))
              (skip-ws)
              (case (peek)
                (#\❱
@@ -832,10 +908,12 @@
               $next
                 (setq tok (read-token nil #\)))
                 (cond
-                  ((eq +done-list+ tok)
+                  ((eq tok +done-list+)
                    (go $end))
-                  ((eq +dot-symbol+ tok)
-                   (error/wp "Bad dot in constant vector"))
+                  ((eq tok +dot-symbol+)
+                   (if *read-suppress*
+                       (go $next)
+                       (croak "Bad dot in constant vector")))
                   (t
                    (vector-push tok v)
                    (go $next)))
@@ -851,12 +929,14 @@
               $next
                 (setq tok (read-token nil #\)))
                 (cond
-                  ((eq +done-list+ tok)
+                  ((eq tok +done-list+)
                    (go $end))
-                  ((eq +dot-symbol+ tok)
+                  ((eq tok +dot-symbol+)
+                   (unless (cdr ret)
+                     (croak "Dot cannot start a list"))
                    (%rplacd p (read-token))
                    (unless (eq +done-list+ (read-token nil #\)))
-                     (error/wp "Bad dotted list"))
+                     (croak "Bad dotted list"))
                    (go $end))
                   (t
                    (setq p (%rplacd p (cons tok nil)))
@@ -866,7 +946,7 @@
              (cdr ret)))
 
          (set-toplevel-pos ()
-           (unless toplevel-pos
+           (unless (or toplevel-pos *read-suppress*)
              (setq toplevel-pos (%stream-line input))))
 
          (read-token (&optional emb-exp end-list)
@@ -876,6 +956,8 @@
              (cond
                ((not ch) eof)
                ((setq reader (and *read-table* (gethash ch *read-table*)))
+                ;; XXX: do something about this.. so if decline is T then we'd
+                ;; just ignore the char and move on?
                 (multiple-value-bind (token decline)
                     (funcall reader input (next) #'the-reader)
                   (if decline
@@ -898,7 +980,8 @@
                    (let ((sym (read-symbol emb-exp)))
                      (when (and (eq +dot-symbol+ sym)
                                 (not end-list))
-                       (error/wp "Unexpected DOT."))
+                       (unless *read-suppress*
+                         (croak "Unexpected DOT.")))
                      sym)))))))
 
          (read-toplevel ()
@@ -907,7 +990,9 @@
            (let* ((*in-qq* nil)
                   (*current-ref* nil)
                   (tok (read-token)))
-             (cons toplevel-pos tok)))
+             (cons toplevel-pos (if *read-suppress*
+                                    nil
+                                    tok))))
 
          (the-reader (what)
            (case what
@@ -917,6 +1002,10 @@
              (line (%stream-line input)))))
 
       #'the-reader)))
+
+;;; END: reader
+
+;;; compiler...
 
 (defmacro with-seq-output (out . body)
   (let ((seq (gensym)))
@@ -1216,10 +1305,6 @@
     `(let ,(nreverse parallel)
        (let* ,(nreverse sequential)
          ,@body))))
-
-(defun %log (data)
-  (console.dir data)
-  data)
 
 ;;;; This has been implemented as primitive (%:%find-in-env) because it's called
 ;;;; a lot during compilation and it's embarrasingly slow.
@@ -2203,7 +2288,8 @@
           (%seq (comp first env t t)
                 (comp-seq rest env nil t)
                 (unless more? (gen "RET"))))
-         ((comp first env t more?))))
+         (t
+          (comp first env t more?))))
 
      (comp-prog1 (first rest env val? more?)
        (cond
@@ -2214,7 +2300,8 @@
                 (gen "VALUES" 1)
                 (comp-seq rest env nil t)
                 (unless more? (gen "RET"))))
-         ((%seq (comp first env t t)
+         (t
+          (%seq (comp first env t t)
                 (gen "VALUES" 1)
                 (unless more? (gen "RET"))))))
 
