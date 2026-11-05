@@ -1070,10 +1070,11 @@ defp("strjoin", false, function(m, nargs){
 
 defp("substr", false, function(m, nargs){
     checknargs(nargs, 2, 3);
-    var len = nargs == 3 ? m.pop_number() : false;
+    var len = nargs == 3 ? m.pop() : false;
     var from = m.pop(), str = m.pop();
-    checktype(from, LispNumber);
+    checktype(from, LispInteger);
     checktype(str, LispString);
+    if (len !== false) checktype(len, LispInteger);
     return from < str.length ? len !== false ? str.substr(from, len) : str.substr(from) : false;
 });
 

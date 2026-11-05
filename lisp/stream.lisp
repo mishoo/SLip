@@ -1,6 +1,7 @@
 (in-package :sl)
 
 (export '(peek-char read-char read-line write-char write-string write-line
+          unread-char read-from-string
           peek-byte read-byte read-sequence write-sequence
           with-input-from-string file-position finish-output stream-error
           stream-error-stream end-of-file close))
@@ -31,6 +32,11 @@
         (if eof-error-p
             (error 'end-of-file :stream input-stream)
             eof-value))))
+
+(defun unread-char (character &optional (input-stream *standard-input*))
+  (check-type character character)
+  (check-type input-stream text-input-stream)
+  (%stream-unread input-stream character))
 
 (defun peek-char (&optional peek-type
                             (input-stream *standard-input*)
@@ -105,6 +111,22 @@
   (check-type stream stream)
   (check-type position (or null (integer 0 *)))
   (%stream-pos stream position))
+
+(defun read-from-string (string &optional (eof-error-p t) eof-value &key (start 0) end)
+  (check-type string string)
+  (when (plusp start)
+    (setf string (%:substr string start (when end (- end start)))))
+  (with-input-from-string (input string)
+    (let* ((eof (list nil))
+           (reader (%:lisp-reader input eof))
+           (token (cdr (funcall reader '%:next))))
+      (cond
+        ((eq token eof)
+         (when eof-error-p
+           (error 'end-of-file :stream input))
+         eof-value)
+        (t
+         (values token (+ start (funcall reader '%:pos))))))))
 
 (defun open-url (url &key binary headers method body)
   (%:%http-request url binary headers method body))

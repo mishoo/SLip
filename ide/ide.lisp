@@ -62,7 +62,8 @@
 (define-handler :read (pak str)
   (let ((*package* (or (and pak (ignore-errors (find-package pak)))
                        *package*)))
-    (read1-from-string str)))
+    (multiple-value-bind (token pos) (read-from-string str)
+      (vector token pos))))
 
 (define-handler :eval (expr)
   (let ((ret (eval expr)))
@@ -71,7 +72,7 @@
 (define-handler :read-eval (pak str)
   (let ((*package* (or (and pak (ignore-errors (find-package pak)))
                        *package*)))
-    (eval (svref (read1-from-string str) 0))))
+    (eval (read-from-string str))))
 
 (defun save-result (val)
   (unless (eq val (car *results*))
@@ -92,7 +93,7 @@
      (print-object-to-string (car vals)))))
 
 (define-handler :read-eval-print (code)
-  (let ((expr (svref (read1-from-string code) 0)))
+  (let ((expr (read-from-string code)))
     (multiple-value-call #'ymacs-print (eval `(let ((,(intern "*") (car *results*))
                                                     (,(intern "**") (cadr *results*))
                                                     (,(intern "***") (caddr *results*)))
