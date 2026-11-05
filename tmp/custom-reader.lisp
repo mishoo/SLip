@@ -5,6 +5,8 @@
     (case ch
       (#\$
        ''got-dollars?)
+      (#\!
+       `(not ,((funcall r :read-token))))
       (#\{
        (let ((list ((funcall r :read-list) #\} nil)))
          `(make-hash ,@list)))

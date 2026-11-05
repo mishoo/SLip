@@ -911,22 +911,22 @@
                   (tok nil))
              (tagbody
               $next
-                (setq tok (read-token nil end-list))
+                (setq tok (maybe-set-ref (list nil)))
+                (%rplaca tok (read-token nil end-list))
                 (cond
-                  ((eq tok +done-list+)
+                  ((eq (car tok) +done-list+)
                    (go $end))
-                  ((eq tok +dot-symbol+)
+                  ((eq (car tok) +dot-symbol+)
                    (unless (cdr ret)
                      (croak "Dot cannot start a list"))
                    (unless allow-dot
                      (croak "Dotted list not allowed here"))
                    (%rplacd p (read-token))
-                   (unless (eq +done-list+ (read-token nil #\)))
+                   (unless (eq +done-list+ (read-token nil end-list))
                      (croak "Bad dotted list"))
                    (go $end))
                   (t
-                   (setq p (%rplacd p (cons tok nil)))
-                   (maybe-set-ref p)
+                   (setq p (%rplacd p tok))
                    (go $next)))
               $end)
              (cdr ret)))
