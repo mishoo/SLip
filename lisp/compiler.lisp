@@ -457,6 +457,9 @@
          (next ()
            (%stream-next input))
 
+         (unread (ch)
+           (%stream-unread input ch))
+
          (read-while (pred)
            (let ((out "")
                  (ch nil))
@@ -714,7 +717,7 @@
                 (t
                  (read-base16-number))))
              ((#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\0)
-              (%stream-unread input ch)
+              (unread ch)
               (let ((ref (parse-integer (read-while #'digit-char-p))))
                 (case (setq ch (next))
                   (#\=
@@ -880,7 +883,7 @@
                  (#\|
                   (read-embedded-filters exp))
                  (otherwise
-                  (%stream-unread input ch)
+                  (unread ch)
                   (read-embedded-filters exp))))))
 
          (read-vector ()
@@ -902,19 +905,21 @@
               $end)
              v))
 
-         (read-list ()
+         (read-list (end-list allow-dot)
            (let* ((ret (list nil))
                   (p ret)
                   (tok nil))
              (tagbody
               $next
-                (setq tok (read-token nil #\)))
+                (setq tok (read-token nil end-list))
                 (cond
                   ((eq tok +done-list+)
                    (go $end))
                   ((eq tok +dot-symbol+)
                    (unless (cdr ret)
                      (croak "Dot cannot start a list"))
+                   (unless allow-dot
+                     (croak "Dotted list not allowed here"))
                    (%rplacd p (read-token))
                    (unless (eq +done-list+ (read-token nil #\)))
                      (croak "Bad dotted list"))
@@ -930,6 +935,24 @@
            (unless (or toplevel-pos *read-suppress*)
              (setq toplevel-pos (%stream-line input))))
 
+         (internal-read-token (ch emb-exp end-list)
+           (case ch
+             (#\; (skip-comment) (read-token emb-exp end-list))
+             (#\" (read-string))
+             (#\( (set-toplevel-pos) (read-list #\) t))
+             (#\# (read-sharp emb-exp end-list))
+             (#\` (read-quasiquote))
+             (#\, (read-comma))
+             ((#\' #\’) (read-quote))
+             (otherwise
+              (unread ch)
+              (let ((sym (read-symbol emb-exp)))
+                (when (and (eq +dot-symbol+ sym)
+                           (not end-list))
+                  (unless *read-suppress*
+                    (croak "Unexpected DOT.")))
+                sym))))
+
          (read-token (&optional emb-exp end-list)
            (skip-ws)
            (let ((ch (next))
@@ -937,32 +960,15 @@
              (cond
                ((not ch) eof)
                ((setq reader (and *read-table* (gethash ch *read-table*)))
-                ;; XXX: do something about this.. so if decline is T then we'd
-                ;; just ignore the char and move on?
                 (multiple-value-bind (token decline)
-                    (funcall reader input ch #'the-reader)
+                    (funcall reader #'the-reader)
                   (if decline
-                      (read-token emb-exp end-list)
+                      (internal-read-token ch emb-exp end-list)
                       token)))
                ((eq ch end-list)
                 +done-list+)
                (t
-                (case ch
-                  (#\; (skip-comment) (read-token emb-exp end-list))
-                  (#\" (read-string))
-                  (#\( (set-toplevel-pos) (read-list))
-                  (#\# (read-sharp emb-exp end-list))
-                  (#\` (read-quasiquote))
-                  (#\, (read-comma))
-                  ((#\' #\’) (read-quote))
-                  (otherwise
-                   (%stream-unread input ch)
-                   (let ((sym (read-symbol emb-exp)))
-                     (when (and (eq +dot-symbol+ sym)
-                                (not end-list))
-                       (unless *read-suppress*
-                         (croak "Unexpected DOT.")))
-                     sym)))))))
+                (internal-read-token ch emb-exp end-list)))))
 
          (read-toplevel ()
            (setq references (make-hash)
@@ -976,10 +982,16 @@
 
          (the-reader (what)
            (case what
-             (next (read-toplevel))
-             (pos (%stream-pos input))
-             (col (%stream-col input))
-             (line (%stream-line input)))))
+             ((next :toplevel) (read-toplevel))
+             ((pos :pos) (%stream-pos input))
+             ((col :col) (%stream-col input))
+             ((line :line) (%stream-line input))
+             (:read-char #'next)
+             (:peek-char #'peek)
+             (:unread-char #'unread)
+             (:skip-whitespace #'skip-ws)
+             (:read-list #'read-list)
+             (:read-token #'read-token))))
 
       #'the-reader)))
 

@@ -358,10 +358,9 @@ by STRING-DESIGNATOR being its first argument."
                  (- (logior 32 (char-code col)) 97))))
 
 (setf (gethash #\$ *read-table*)
-      (lambda (stream ch lisp-reader)
-        (declare (ignore ch lisp-reader))
-        (field-index (string (list (read-char stream)
-                                   (read-char stream))))))
+      (lambda (r)
+        (field-index (string (list ((funcall r :read-char))
+                                   ((funcall r :read-char)))))))
 
 (defun index-row (index)
   (declare (type board-index index))
