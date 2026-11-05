@@ -765,6 +765,20 @@ var optimize = (function(){
                 }
             }
             break;
+          case "XARGS":
+            if (!el[2] && !el[4] && !el[5]) {
+                // XARGS with no &optional or &key; we can switch to
+                // simpler ARGS instructions. &aux will work if
+                // there's at least one required argument (el[1] or
+                // el[3]), otherwise we need FRAME too.
+                if (el[1] || el[3]) {
+                    code.splice(i, 1, [ el[3] ? "ARG_" : "ARGS", el[1] ]);
+                } else {
+                    code.splice(i, 1, [ "ARGS", 0 ], [ "FRAME" ]);
+                }
+                return true;
+            }
+            break;
         }
         if (i+3 < code.length && (code[i+0][0] === "NIL" &&
                                   code[i+1][0] === "VAR" &&
