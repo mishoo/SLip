@@ -3021,6 +3021,14 @@ defp("%stream-next", true, function(m, nargs){
     });
 });
 
+defp("%stream-unread", true, function(m, nargs){
+    checknargs(nargs, 2, 2);
+    let value = m.pop();
+    let stream = checktype(m.pop(), LispInputStream);
+    stream.unread = value;
+    return false;
+});
+
 defp("%stream-put", true, function(m, nargs){
     checknargs(nargs, 1);
     var text = strcat(m.pop_frame(nargs - 1));

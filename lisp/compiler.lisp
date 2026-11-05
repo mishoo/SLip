@@ -484,12 +484,7 @@
                   (next)
                   (go $next)))))
 
-         (skip (expected)
-           (unless (eq (next) expected)
-             (croak (strcat "Expecting " expected))))
-
-         (read-escaped (start end inces)
-           (skip start)
+         (read-escaped (end inces)
            (let ((out "")
                  (ch nil)
                  (escaped nil))
@@ -516,10 +511,10 @@
              out))
 
          (read-string ()
-           (read-escaped #\" #\" nil))
+           (read-escaped #\" nil))
 
          (read-regexp ()
-           (let ((str (read-escaped #\/ #\/ t))
+           (let ((str (read-escaped #\/ t))
                  (mods (read-while
                         (lambda (ch)
                           (%memq (downcase ch) "gmiyu")))))
@@ -534,17 +529,15 @@
          (skip-multiline-comment ()
            (tagbody
             $next
-              (case (peek)
+              (case (next)
                 ((nil)
                  (croak "Unfinished multiline comment"))
                 (#\|
-                 (next)
                  (cond
                    ((eql (peek) #\#)
                     (next))
                    (t (go $next))))
                 (t
-                 (next)
                  (go $next)))))
 
          (symbol-char-p (ch)
@@ -672,22 +665,20 @@
                 (otherwise
                  (croak (strcat "Unsupported feature test " (car test))))))))
 
-         (read-sharp (emb-exp end-list)
-           (skip #\#)
-           (case (peek)
-             (#\\ (next) (read-char))
+         (read-sharp (emb-exp end-list
+                              &aux (ch (next)))
+           (case ch
+             (#\\ (read-char))
              (#\/ (read-regexp))
              (#\( (read-vector))
-             (#\' (next) (list 'function (read-token)))
-             (#\: (next) (make-symbol (read-symbol-name nil)))
+             (#\' (list 'function (read-token)))
+             (#\: (make-symbol (read-symbol-name nil)))
              (#\.
-              (next)
               (let ((tok (read-token)))
                 (unless *read-suppress*
                   (eval tok))))
-             (#\| (next) (skip-multiline-comment) (read-token emb-exp end-list))
+             (#\| (skip-multiline-comment) (read-token emb-exp end-list))
              (#\+
-              (next)
               (cond (*read-suppress*
                      (read-token)
                      (read-token)
@@ -701,7 +692,6 @@
                        (read-token))
                      (read-token))))
              (#\-
-              (next)
               (cond (*read-suppress*
                      (read-token)
                      (read-token)
@@ -714,33 +704,34 @@
                      (let ((*read-suppress* t))
                        (read-token))
                      (read-token))))
-             ((#\b #\B) (next) (read-base2-number))
-             ((#\o #\O) (next) (read-base8-number))
+             ((#\b #\B) (read-base2-number))
+             ((#\o #\O) (read-base8-number))
              ((#\x #\X)
-              (next)
-              (if (eq #\❰ (peek))
-                  (read-string-template)
-                  (read-base16-number)))
+              (cond
+                ((eq #\❰ (peek))
+                 (next)
+                 (read-string-template))
+                (t
+                 (read-base16-number))))
              ((#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\0)
-              (let ((ref (parse-integer
-                          (read-while (lambda (ch)
-                                        (char<= #\0 ch #\9))))))
-                (case (peek)
+              (%stream-unread input ch)
+              (let ((ref (parse-integer (read-while #'digit-char-p))))
+                (case (setq ch (next))
                   (#\=
-                   (next)
                    (let ((*current-ref* ref))
                      (maybe-set-ref (read-token))))
                   (#\#
-                   (next)
                    (ref-get ref))
-                  (otherwise (croak (strcat "Bad character after reference #" ref (peek)))))))
+                  (otherwise (croak (strcat "Bad character after reference #" ref ch))))))
              (#\❰
               (read-string-template))
              ((#\j #\J #\c #\C)
-              (let ((hint (next)))
-                (if (eq #\❰ (peek))
-                    (read-string-template)
-                    (croak "Bad syntax #" hint (peek)))))
+              (cond
+                ((eq #\❰ (peek))
+                 (next)
+                 (read-string-template))
+                (t
+                 (croak "Bad syntax #" ch (peek)))))
              (otherwise (croak (strcat "Unsupported sharp syntax #" (peek))))))
 
          (ref-set (ref val)
@@ -781,7 +772,6 @@
              val))
 
          (read-quasiquote ()
-           (skip #\`)
            (skip-ws)
            (cond
              ((%memq (peek) "(`',")
@@ -798,7 +788,6 @@
 
          (read-comma ()
            (unless *in-qq* (croak "Comma outside quasiquote"))
-           (skip #\,)
            (skip-ws)
            (let ((qq (car *in-qq*))
                  (*in-qq* (cdr *in-qq*)))
@@ -812,7 +801,6 @@
            (regexp-replace str #/[ ]+$/ ""))
 
          (read-string-template ()
-           (skip #\❰)
            (let ((args '()))
              (macrolet
                  ((add-segment (&optional trim)
@@ -821,13 +809,12 @@
                            `((setq str (trim-end-spaces str))))
                        (unless (zerop (length str))
                          (push str args)))))
-               (let rec ((ch (peek))
+               (let rec ((ch (next))
                          (segment (%make-text-memory-output-stream)))
                  (case ch
                    ((nil)
                     (croak "Unterminated string template"))
                    (#\\
-                    (next)
                     (cond
                       ((%:whitespacep (peek))
                        (skip-ws))
@@ -840,13 +827,12 @@
                       ;;; XXX: perhaps add more escape characters?
                       (t
                        (%stream-put segment (next))))
-                    (rec (peek) segment))
+                    (rec (next) segment))
                    (#\❰
                     (add-segment)
                     (push (read-embedded-exp) args)
-                    (rec (peek) segment))
+                    (rec (next) segment))
                    (#\❱
-                    (next)
                     (add-segment)
                     (setq args (nreverse args))
                     (cond
@@ -861,19 +847,16 @@
                       (t
                        `(%:strcat ,@args))))
                    (otherwise
-                    (%stream-put segment (next))
-                    (rec (peek) segment)))))))
+                    (%stream-put segment ch)
+                    (rec (next) segment)))))))
 
          (read-embedded-exp ()
-           (skip #\❰)
            (let* ((exp (read-token t)))
              (skip-ws)
-             (case (peek)
+             (case (next)
                (#\|
-                (next)
                 (read-embedded-filters exp))
                (#\❱
-                (next)
                 exp)
                (otherwise
                 (croak "Unterminated embedded ❰expression❱")))))
@@ -890,18 +873,17 @@
                 (unless *read-suppress*
                   (croak (strcat "Invalid filter" (%dump filter))))))
              (skip-ws)
-             (case (peek)
-               (#\❱
-                (next)
-                exp)
-               (#\|
-                (next)
-                (read-embedded-filters exp))
-               (otherwise
-                (read-embedded-filters exp)))))
+             (let ((ch (next)))
+               (case ch
+                 (#\❱
+                  exp)
+                 (#\|
+                  (read-embedded-filters exp))
+                 (otherwise
+                  (%stream-unread input ch)
+                  (read-embedded-filters exp))))))
 
          (read-vector ()
-           (skip #\()
            (let ((v (maybe-set-ref (vector)))
                  (tok nil))
              (tagbody
@@ -924,7 +906,6 @@
            (let* ((ret (list nil))
                   (p ret)
                   (tok nil))
-             (skip #\()
              (tagbody
               $next
                 (setq tok (read-token nil #\)))
@@ -951,7 +932,7 @@
 
          (read-token (&optional emb-exp end-list)
            (skip-ws)
-           (let ((ch (peek))
+           (let ((ch (next))
                  (reader nil))
              (cond
                ((not ch) eof)
@@ -959,12 +940,11 @@
                 ;; XXX: do something about this.. so if decline is T then we'd
                 ;; just ignore the char and move on?
                 (multiple-value-bind (token decline)
-                    (funcall reader input (next) #'the-reader)
+                    (funcall reader input ch #'the-reader)
                   (if decline
                       (read-token emb-exp end-list)
                       token)))
                ((eq ch end-list)
-                (next)
                 +done-list+)
                (t
                 (case ch
@@ -974,9 +954,9 @@
                   (#\# (read-sharp emb-exp end-list))
                   (#\` (read-quasiquote))
                   (#\, (read-comma))
-                  ((#\' #\’) (next) (read-quote))
-                  ((nil) eof)
+                  ((#\' #\’) (read-quote))
                   (otherwise
+                   (%stream-unread input ch)
                    (let ((sym (read-symbol emb-exp)))
                      (when (and (eq +dot-symbol+ sym)
                                 (not end-list))

@@ -11,6 +11,7 @@ export class LispInputStream {
     buffer = null;
     index = 0;
     position = 0;
+    unread = null;
 
     _peek() {
         return this.buffer && this.index < this.buffer.length ? this.buffer[this.index] : false;
@@ -18,11 +19,21 @@ export class LispInputStream {
     _next() {
         return this.buffer && this.index < this.buffer.length ? this.buffer[this.index++] : false;
     }
-    peek() { return this.transform(this._peek()) }
-    next() { return this.position++, this.transform(this._next()) }
+    peek() { return this.unread || this.transform(this._peek()) }
+    next() {
+        let unr = this.unread;
+        if (unr) {
+            this.unread = null;
+            return unr;
+        }
+        return this.position++, this.transform(this._next());
+    }
     transform(val) { return val }
     read_sequence(seq, start, end) {
         let index = start;
+        if (this.unread && (end === false || index < end)) {
+            seq[index++] = this.next();
+        }
         while (this._peek() !== false && (end === false || index < end)) {
             seq[index++] = this.next();
         }
@@ -42,7 +53,7 @@ export class LispInputStream {
     // have an internal buffer (initial case) or (3) we have consumed
     // the internal buffer.
     try_fetch() {
-        return this.reader && (!this.buffer || this.index >= this.buffer.length);
+        return this.reader && !this.unread && (!this.buffer || this.index >= this.buffer.length);
     }
     async fetch() {
         let { value, done } = await this.reader.read();
