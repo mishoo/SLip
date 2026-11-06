@@ -204,7 +204,7 @@
   (let* ((*package* (or (ignore-errors (find-package package))
                         *package*))
          (reader (%:lisp-reader expstring nil))
-         (exp (cdr (funcall reader '%:next))))
+         (exp (cdr (funcall reader :toplevel))))
     (print-object-to-string (macroexpand-1 exp))))
 
 (define-handler :macroexpand-all
@@ -212,7 +212,7 @@
   (let* ((*package* (or (ignore-errors (find-package package))
                         *package*))
          (reader (%:lisp-reader expstring nil))
-         (exp (cdr (funcall reader '%:next))))
+         (exp (cdr (funcall reader :toplevel))))
     (print-object-to-string (macroexpand-all exp))))
 
 (defglobal *thread*

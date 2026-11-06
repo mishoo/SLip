@@ -1,19 +1,23 @@
 (in-package :sl)
 
 (export '(peek-char read-char read-line write-char write-string write-line
-          unread-char read read-from-string
+          unread-char read read-from-string read-delimited-list
           peek-byte read-byte read-sequence write-sequence
           with-input-from-string file-position finish-output stream-error
           stream-error-stream end-of-file close))
 
 (defpackage :sl-stream
   (:use :sl :%)
-  (:export #:open-url))
+  (:export #:open-url)
+  (:import-from :sl #:with-collectors))
 
 (in-package :sl-stream)
 
 (define-condition stream-error (error)
   ((stream :initarg :stream :reader stream-error-stream)))
+
+(define-condition reader-error (stream-error simple-condition)
+  ())
 
 (define-condition end-of-file (stream-error) ())
 
@@ -112,34 +116,56 @@
   (check-type position (or null (integer 0 *)))
   (%stream-pos stream position))
 
+(defun maybe-recursive-reader (stream recursive-p)
+  (cond
+    (recursive-p
+     (unless (and (boundp '%:*current-reader*)
+                  (eq stream (funcall %:*current-reader* :stream)))
+       (error 'reader-error
+              :stream stream
+              :format-control "RECURSIVE-P used but no reader is in progress for this stream"))
+     %:*current-reader*)
+    (t
+     (%:lisp-reader stream))))
+
 (defun read (&optional (input-stream *standard-input*) (eof-error-p t) eof-value recursive-p)
-  (declare (ignore recursive-p))
-  (let* ((eof (list nil))
-         (reader (%:lisp-reader input-stream eof))
-         (token (cdr (funcall reader '%:next))))
+  (let* ((reader (maybe-recursive-reader input-stream recursive-p))
+         (local-eof (funcall reader :eof-value))
+         (token (if recursive-p
+                    ((funcall reader :read-token) nil nil t)
+                    (cdr (funcall reader :toplevel)))))
     (cond
-      ((eq token eof)
+      ((eq token local-eof)
        (when eof-error-p
          (error 'end-of-file :stream input-stream))
        eof-value)
       (t
        token))))
 
+(defun read-delimited-list (end-char &optional (input-stream *standard-input*) recursive-p)
+  (let* ((reader (maybe-recursive-reader input-stream recursive-p)))
+    (loop for tok = (if recursive-p
+                        ((funcall reader :read-token) nil end-char)
+                        (cdr ((funcall reader :read-toplevel) end-char)))
+          until (eq tok %:+done-list+)
+          when (eq tok %:+dot-symbol+) do (error "DOT not allowed in READ-DELIMITED-LIST")
+          else collect tok)))
+
 (defun read-from-string (string &optional (eof-error-p t) eof-value &key (start 0) end)
   (check-type string string)
   (when (plusp start)
     (setf string (%:substr string start (when end (- end start)))))
   (with-input-from-string (input string)
-    (let* ((eof (list nil))
-           (reader (%:lisp-reader input eof))
-           (token (cdr (funcall reader '%:next))))
+    (let* ((reader (%:lisp-reader input))
+           (local-eof (funcall reader :eof-value))
+           (token (cdr (funcall reader :toplevel))))
       (cond
-        ((eq token eof)
+        ((eq token local-eof)
          (when eof-error-p
            (error 'end-of-file :stream input))
          eof-value)
         (t
-         (values token (+ start (funcall reader '%:pos))))))))
+         (values token (+ start (funcall reader :pos))))))))
 
 (defun open-url (url &key binary headers method body)
   (%:%http-request url binary headers method body))

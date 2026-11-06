@@ -846,6 +846,10 @@ defp("vector-subseq", false, function(m, nargs){
     return vector.slice(start, end);
 });
 
+defp("vector-concat", false, function(m, nargs){
+    return [].concat(...m.pop_frame(nargs));
+});
+
 defp("svref", false, function(m, nargs){
     checknargs(nargs, 2, 2);
     var index = m.pop(), vector = m.pop();

@@ -101,7 +101,7 @@
                (filename "lisp/compiler.lisp")
                (*package* (find-package "%")))
   (let* ((reader (%:lisp-reader (sl-stream:open-url filename) '%:EOF)))
-    (loop for (line . tok) = (funcall reader '%:NEXT)
+    (loop for (line . tok) = (funcall reader :toplevel)
           until (eq tok '%:EOF)
           count tok)))
 
