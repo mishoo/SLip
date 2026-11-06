@@ -821,19 +821,16 @@ defp("vector-pop", true, function(m, nargs){
 
 defp("vector-splice", true, function(m, nargs){
     checknargs(nargs, 3, 4);
-    var content = nargs == 4 ? m.pop() : false;
-    var len = m.pop();
-    var start = m.pop();
-    var vector = m.pop();
-    checktype(vector, LispVector);
-    checktype(start, LispNumber);
-    checktype(len, LispNumber);
-    var a = [ start, len ];
-    if (content) {
+    let content = nargs === 4 ? m.pop() : false;
+    let len = m.pop_integer();
+    let start = m.pop_integer();
+    let vector = checktype(m.pop(), LispVector);
+    if (content !== false) {
         checktype(content, LispVector);
-        a.push.apply(a, content);
+        return vector.splice(start, len, ...content);
+    } else {
+        return vector.splice(start, len);
     }
-    return vector.splice.apply(vector, a);
 });
 
 defp("vector-subseq", false, function(m, nargs){
@@ -1070,12 +1067,25 @@ defp("strjoin", false, function(m, nargs){
 
 defp("substr", false, function(m, nargs){
     checknargs(nargs, 2, 3);
-    var len = nargs == 3 ? m.pop() : false;
+    var len = nargs === 3 ? m.pop() : false;
     var from = m.pop(), str = m.pop();
     checktype(from, LispInteger);
     checktype(str, LispString);
     if (len !== false) checktype(len, LispInteger);
     return from < str.length ? len !== false ? str.substr(from, len) : str.substr(from) : false;
+});
+
+defp("substring", false, function(m, nargs){
+    checknargs(nargs, 2, 3);
+    let end = nargs === 3 ? m.pop() : false;
+    let start = m.pop_integer();
+    let str = checktype(m.pop(), LispString);
+    if (end !== false) {
+        checktype(end, LispInteger);
+        return str.substring(start, end);
+    } else {
+        return str.substring(start);
+    }
 });
 
 defp("downcase", false, function(m, nargs){
