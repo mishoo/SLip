@@ -1271,17 +1271,15 @@ defp("make-regexp", false, function(m, nargs){
 
 defp("regexp-test", false, function(m, nargs){
     checknargs(nargs, 2);
-    var rx = m.pop(), str = m.pop();
+    var rx = m.pop(), str = as_string(m.pop());
     checktype(rx, LispRegexp);
-    checktype(str, LispString);
     return rx.test(str) || false;
 });
 
 defp("regexp-exec", false, function(m, nargs){
     checknargs(nargs, 2);
-    var rx = m.pop(), str = m.pop();
+    var rx = m.pop(), str = as_string(m.pop());
     checktype(rx, LispRegexp);
-    checktype(str, LispString);
     return rx.exec(str) || false;
 });
 

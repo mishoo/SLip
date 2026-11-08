@@ -557,19 +557,19 @@
                 (t
                  (go $next))))))
 
-       (symbol-char-p (ch)
-         (not (%memq ch #(#\( #\) #\[ #\] #\{ #\}
-                          #\# #\; #\` #\' #\" #\|
-                          #\:
-                          #\❰ #\❱
-                          #\SPACE
-                          #\NEWLINE
-                          #\RETURN
-                          #\TAB
-                          #\PAGE
-                          #\NO-BREAK_SPACE
-                          #\PARAGRAPH_SEPARATOR
-                          #\LINE_SEPARATOR))))
+       (terminating-char-p (ch)
+         (%memq ch #(#\( #\) #\[ #\] #\{ #\}
+                     #\# #\; #\` #\' #\" #\|
+                     #\:
+                     #\❰ #\❱
+                     #\SPACE
+                     #\NEWLINE
+                     #\RETURN
+                     #\TAB
+                     #\PAGE
+                     #\NO-BREAK_SPACE
+                     #\PARAGRAPH_SEPARATOR
+                     #\LINE_SEPARATOR)))
 
        (read-symbol-name (emb-exp)
          (let ((esc nil)
@@ -578,29 +578,29 @@
                (out ""))
            (tagbody
             $next
-              (setq ch (peek))
+              (setq ch (next))
               (cond
                 ((not ch)
                  (when esc
                    (croak "Unfinished escaped symbol"))
                  (go $end))
                 ((eql ch #\\)
-                 (next)
-                 (unless (peek)
+                 (unless (setq ch (next))
                    (croak "EOF after backslash in symbol"))
-                 (setq out (strcat out (next)))
+                 (setq out (strcat out ch))
                  (go $next))
                 ((and (not emb-exp)
                       (eql ch #\|))
                  (setq has-esc t)
                  (setq esc (not esc))
-                 (next)
                  (go $next))
                 (esc
-                 (setq out (strcat out (next)))
+                 (setq out (strcat out ch))
                  (go $next))
-                ((symbol-char-p ch)
-                 (setq out (strcat out (upcase (next))))
+                ((terminating-char-p ch)
+                 (unread ch))
+                (t
+                 (setq out (strcat out (upcase ch)))
                  (go $next)))
             $end)
            (values out has-esc)))
@@ -647,11 +647,7 @@
        (read-char ()
          (let ((name (strcat (next)
                              (read-while (lambda (ch)
-                                           (or (char<= #\a ch #\z)
-                                               (char<= #\A ch #\Z)
-                                               (char<= #\0 ch #\9)
-                                               (eq ch #\-)
-                                               (eq ch #\_)))))))
+                                           (regexp-test ch #/[a-z0-9_-]/i))))))
            (or (if (regexp-test name #/^U[0-9a-f]{4}$/i)
                    (code-char (parse-integer (substr name 1) 16))
                    (name-char name))
@@ -682,11 +678,11 @@
             (%memq test *features*))
            (t
             (case (car test)
-              ((not)
+              (:not
                (not (test-feature (cadr test))))
-              ((or)
+              (:or
                (feature-or (cdr test)))
-              ((and)
+              (:and
                (feature-and (cdr test)))
               (otherwise
                (croak "Unsupported feature test " (car test)))))))
@@ -937,8 +933,10 @@
                 (p ret)
                 (tok nil)
                 (start (save-pos)))
+           ;; just in case the list immediately references itself (kinda
+           ;; pointless), unroll one iteration so we call maybe-set-ref on the
+           ;; first cell only.
            (tagbody
-            $next
               (setq tok (maybe-set-ref (list nil)))
               (%rplaca tok (read-token nil end-list t))
               (cond
@@ -947,8 +945,17 @@
                 ((eq (car tok) +done-list+)
                  (go $end))
                 ((eq (car tok) +dot-symbol+)
-                 (unless (cdr ret)
-                   (croak "Dot cannot start a list"))
+                 (croak "Dot cannot start a list"))
+                (t
+                 (setq p (%rplacd p tok))))
+            $next
+              (setq tok (read-token nil end-list t))
+              (cond
+                ((eq tok +read-eof+)
+                 (croak "Unfinished list started on " (print-pos start)))
+                ((eq tok +done-list+)
+                 (go $end))
+                ((eq tok +dot-symbol+)
                  (unless allow-dot
                    (croak "Dotted list not allowed here"))
                  (%rplacd p (read-token))
@@ -956,7 +963,7 @@
                    (croak "Bad dotted list"))
                  (go $end))
                 (t
-                 (setq p (%rplacd p tok))
+                 (setq p (%rplacd p (list tok)))
                  (go $next)))
             $end)
            (cdr ret)))
@@ -973,7 +980,7 @@
            (#\# (read-sharp emb-exp end-list allow-eof))
            (#\` (read-quasiquote))
            (#\, (read-comma))
-           ((#\' #\’) (read-quote))
+           (#\' (read-quote))
            (otherwise
             (unread ch)
             (let ((sym (read-symbol emb-exp)))
@@ -1040,8 +1047,8 @@
 (defmacro with-seq-output (out . body)
   (let ((seq (gensym)))
     `(let ((,seq (vector)))
-       (flet ((,out args
-                (%seq-cat ,seq args)))
+       (macrolet ((,out args
+                    `(%seq-cat ,',seq (list ,@args))))
          ,@body
          nil)
        ,seq)))
@@ -1202,7 +1209,7 @@
             :has-key has-key
             :aux aux
             :aok allow-other-keys
-            :names (append all aux-all)))))
+            :names (nconc all aux-all)))))
 
 ;; INLINE-CALL takes a parsed lambda list (as returned by PARSE-LAMBDA-LIST
 ;; above), a list of VALUES to bind arguments to (forms), and a BODY, and

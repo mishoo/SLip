@@ -454,15 +454,13 @@ export class LispSymbol {
         return this.get(name, LispPackage.get("KEYWORD"));
     }
     constructor(name, pak) {
-        if (name) {
-            this.name = name + "";
-            this.pak = pak || false;
-            this.value = undefined;
-            this.vlist = null;
-            this.plist = false;
-            this.primitive = false;
-            this.function = false;
-        }
+        this.name = name + "";
+        this.pak = pak || false;
+        this.value = undefined;
+        this.vlist = null;
+        this.plist = false;
+        this.primitive = false;
+        this.function = false;
     }
     setv(key, val) {
         if (!this.vlist) this.vlist = new Map();
