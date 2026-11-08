@@ -560,6 +560,7 @@
        (symbol-char-p (ch)
          (not (%memq ch #(#\( #\) #\[ #\] #\{ #\}
                           #\# #\; #\` #\' #\" #\|
+                          #\:
                           #\❰ #\❱
                           #\SPACE
                           #\NEWLINE
@@ -572,6 +573,7 @@
 
        (read-symbol-name (emb-exp)
          (let ((esc nil)
+               (has-esc nil)
                (ch nil)
                (out ""))
            (tagbody
@@ -590,6 +592,7 @@
                  (go $next))
                 ((and (not emb-exp)
                       (eql ch #\|))
+                 (setq has-esc t)
                  (setq esc (not esc))
                  (next)
                  (go $next))
@@ -600,40 +603,46 @@
                  (setq out (strcat out (upcase (next))))
                  (go $next)))
             $end)
-           out))
+           (values out has-esc)))
 
        (read-symbol (emb-exp)
-         (let ((str (read-symbol-name emb-exp)))
-           (when (zerop (length str))
-             (croak "Bad character (or reader bug) in read-symbol: " (peek)))
-           (or (and (string= str ".")
-                    +dot-symbol+)
-               *read-suppress*
-               (and (regexp-test str #/^[+-]?[0-9]*\.?[0-9]*$/)
-                    (parse-number str))
-               (aif (regexp-exec str #/^(.*?)(::?)(.*)$/)
-                    (let ((pak (elt it 1))
-                          (sym (elt it 3))
-                          (internal (string= (elt it 2) "::")))
-                      (when (zerop (length sym))
-                        (croak "Bad symbol name in " str))
-                      (cond
-                        ((zerop (length pak))
-                         ;; KEYWORD
-                         (setq sym (intern sym #.+keyword-package+))
-                         (export sym #.+keyword-package+)
-                         sym)
-                        (t
-                         (let ((package (find-package pak)))
-                           (cond
-                             ((not package)
-                              (croak "Package " pak " not found"))
-                             (internal
-                              (intern sym package))
-                             (t
-                              (or (%find-exported-symbol sym package)
-                                  (croak "Symbol " sym " not accessible in package " package))))))))
-                    (intern str *package*)))))
+         (multiple-value-bind (part part-has-esc) (read-symbol-name emb-exp)
+           (let (pak internal)
+             (cond
+               ((eq #\: (peek))
+                (next)
+                (when (eq #\: (peek))
+                  (next)
+                  (setq internal t))
+                (multiple-value-bind (sym sym-has-esc) (read-symbol-name emb-exp)
+                  (cond
+                    (*read-suppress*
+                     nil)
+                    ((and (string= sym "")
+                          (not sym-has-esc))
+                     (croak "Empty symbol name (reader bug?)"))
+                    ((string= part "")
+                     (setq sym (intern sym #.+keyword-package+))
+                     (export sym #.+keyword-package+)
+                     sym)
+                    (t
+                     (setq pak (find-package part))
+                     (cond
+                       ((not pak)
+                        (croak "Package " part " not found"))
+                       (internal
+                        (intern sym pak))
+                       (t
+                        (or (%find-exported-symbol sym pak)
+                            (croak "Symbol " sym " not accessible in package " pak))))))))
+               (*read-suppress* nil)
+               ((string= part ".")
+                +dot-symbol+)
+               (t
+                (or (and (not part-has-esc)
+                         (regexp-test part #/^[+-]?[0-9]*\.?[0-9]*$/)
+                         (parse-number part))
+                    (intern part *package*)))))))
 
        (read-char ()
          (let ((name (strcat (next)
