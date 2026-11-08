@@ -446,12 +446,12 @@
 (defconstant +read-eof+ (list '+read-eof+))
 (defvar *current-reader*)
 
-(defun lisp-reader (_input
+(defun lisp-reader (input
                     &optional (eof +read-eof+)
                     &aux
-                    (input (if (stringp _input)
-                               (%make-text-memory-input-stream _input)
-                               _input))
+                    (input (if (stringp input)
+                               (%make-text-memory-input-stream input)
+                               input))
                     references
                     toplevel-pos)
   (labels
@@ -1071,6 +1071,7 @@
 
 (defun parse-lambda-list (args)
   (let ((all nil)
+        (aux-all nil)
         (required nil)
         (optional nil)
         (rest nil)
@@ -1082,12 +1083,16 @@
         ((symp (x)
            (and x (not (eq x t)) (symbolp x)))
 
-         (add (name)
+         (add (name &optional is-aux)
            (unless (symp name)
              (error/wp (strcat "Invalid name in lambda list " name)))
-           (when (%memq name all)
-             (error/wp (strcat "Duplicate name in lambda list " name)))
-           (push name all)
+           (cond
+             (is-aux
+              (push name aux-all))
+             (t
+              (when (%memq name all)
+                (error/wp (strcat "Duplicate name in lambda list " name)))
+              (push name all)))
            name)
 
          (rec (args)
@@ -1173,10 +1178,10 @@
              (rec-aux (cdr args)))
            (cond
              ((consp (car args))
-              (add (caar args))
+              (add (caar args) t)
               (push (car args) aux))
              ((symp (car args))
-              (push (list (add (car args))) aux))
+              (push (list (add (car args) t)) aux))
              (t
               (error/wp "Bad &aux parameter in lambda list")))))
 
@@ -1188,7 +1193,7 @@
             :has-key has-key
             :aux aux
             :aok allow-other-keys
-            :names all))))
+            :names (append all aux-all)))))
 
 ;; INLINE-CALL takes a parsed lambda list (as returned by PARSE-LAMBDA-LIST
 ;; above), a list of VALUES to bind arguments to (forms), and a BODY, and
