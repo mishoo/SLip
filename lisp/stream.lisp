@@ -1,10 +1,12 @@
 (in-package :sl)
 
 (export '(peek-char read-char read-line write-char write-string write-line
-          unread-char read read-from-string read-delimited-list
-          peek-byte read-byte read-sequence write-sequence
-          with-input-from-string file-position finish-output stream-error
-          stream-error-stream end-of-file close))
+          unread-char read read-from-string read-delimited-list peek-byte
+          read-byte read-sequence write-sequence with-input-from-string
+          file-position finish-output stream-error stream-error-stream
+          end-of-file close copy-readtable make-dispatch-macro-character
+          set-dispatch-macro-character get-dispatch-macro-character
+          set-macro-character get-macro-character))
 
 (defpackage :sl-stream
   (:use :sl :%)
@@ -116,6 +118,24 @@
   (check-type position (or null (integer 0 *)))
   (%stream-pos stream position))
 
+(defun open-url (url &key binary headers method body)
+  (%:%http-request url binary headers method body))
+
+(defun finish-output (&optional (output-stream *standard-output*))
+  ;; XXX: implement this.
+  )
+
+(defun close (stream &key abort)
+  (check-type stream stream)
+  (%:%stream-close stream))
+
+;;;; reader
+
+(defun copy-readtable (&optional (from *readtable*) to)
+  (when to
+    (error "TODO: second argument to COPY-READTABLE not supported"))
+  (%:hash-copy from))
+
 (defun maybe-recursive-reader (stream recursive-p)
   (cond
     (recursive-p
@@ -167,13 +187,75 @@
         (t
          (values token (+ start (funcall reader :pos))))))))
 
-(defun open-url (url &key binary headers method body)
-  (%:%http-request url binary headers method body))
+(defun %make-dispatcher (char readtable)
+  (let ((subchars (make-hash)))
+    ;; install a custom reader that...
+    (setf (gethash char *readtable*)
+          (lambda (r)
+            ;; ... checks if a reader for the subchar is defined
+            (let* ((arg ((funcall r :read-integer)))
+                   (ch ((funcall r :read-char)))
+                   (reader (gethash ch subchars)))
+              (cond
+                (reader
+                 ;; in which case it calls it, as per ANSI, passing the
+                 ;; stream, the subchar and the “infix argument” (if any)
+                 (funcall reader (funcall r :stream) ch arg))
+                (t
+                 ;; otherwise put the char back into the stream and decline;
+                 ;; this way the standard reader will take over.
+                 ((funcall r :unread-char) ch)
+                 ((funcall r :set-argument) arg)
+                 (values nil t))))))
+    (lambda (what &rest args)
+      (case what
+        (:set
+         ;; XXX: should probably warn if already defined, because we're gonna
+         ;; destroy all of it.
+         (destructuring-bind (subchar reader) args
+           (setf (gethash subchar subchars) reader)))
+        (:get
+         (destructuring-bind (subchar) args
+           (gethash subchar subchars)))))))
 
-(defun finish-output (&optional (output-stream *standard-output*))
-  ;; XXX: implement this.
-  )
+(defun maybe-terminating-char (char non-terminating-p &optional (readtable *readtable*))
+  (let ((terminators (gethash :terminating readtable)))
+    (cond
+      (non-terminating-p
+       (setf (gethash :terminating readtable)
+             (remove char terminators)))
+      ((not (member char terminators))
+       (setf (gethash :terminating readtable)
+             (cons char terminators))))))
 
-(defun close (stream &key abort)
-  (check-type stream stream)
-  (%:%stream-close stream))
+(defun make-dispatch-macro-character (char &optional non-terminating-p (readtable *readtable*))
+  (let ((dispatchers (gethash :dispatchers readtable)))
+    (unless dispatchers
+      (setf dispatchers (setf (gethash :dispatchers readtable)
+                              (make-hash-table))))
+    (maybe-terminating-char char non-terminating-p readtable)
+    (setf (gethash char dispatchers)
+          (%make-dispatcher char readtable))))
+
+(defun set-dispatch-macro-character (char subchar reader &optional (readtable *readtable*))
+  (when (digit-char-p subchar)
+    (error "Dispatch macro subchar cannot be a digit: ~S~S" char subchar))
+  (let* ((dispatchers (gethash :dispatchers readtable))
+         (dsp (and dispatchers (gethash char dispatchers))))
+    (unless dsp
+      (error "Character ~S is not a dispatch macro character" char))
+    (funcall dsp :set subchar reader)))
+
+(defun get-dispatch-macro-character (char subchar &optional (readtable *readtable*))
+  (let* ((dispatchers (gethash :dispatchers readtable))
+         (dsp (and dispatchers (gethash char dispatchers))))
+    (when dsp (funcall dsp :get subchar))))
+
+(defun set-macro-character (char reader &optional non-terminating-p (readtable *readtable*))
+  (maybe-terminating-char char non-terminating-p readtable)
+  (setf (gethash char readtable)
+        (lambda (r)
+          (funcall reader (funcall r :stream) char))))
+
+(defun get-macro-character (char &optional (readtable *readtable*))
+  (gethash char readtable))

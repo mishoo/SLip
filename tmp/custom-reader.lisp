@@ -67,9 +67,9 @@
        ((funcall r :unread-char) ch)
        (values '#:irrelevant t)))))
 
-(setf (gethash #\# *read-table*) #'hash-additions)
-(setf (gethash #\[ *read-table*) #'read-vector)
-(setf (gethash #\✱ *read-table*)
+(setf (gethash #\# *readtable*) #'hash-additions)
+(setf (gethash #\[ *readtable*) #'read-vector)
+(setf (gethash #\✱ *readtable*)
       (lambda (r)
         (let* ((stream (funcall r :stream))
                (form (read stream t nil t)))

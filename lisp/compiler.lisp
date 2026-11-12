@@ -212,7 +212,6 @@
      ,@(when val-passed-p
          `((setq ,name ,val)))))
 
-(defvar *read-table* (make-hash))
 (defvar *package* nil)
 (defvar *current-file* nil)
 (defvar *current-pos* nil)
@@ -431,6 +430,13 @@
 
 ;;; BEGIN: reader
 
+(defparameter *readtable*
+  (make-hash :terminating '(#\( #\) #\❰ #\❱
+                            #\# #\; #\` #\' #\" #\| #\:
+                            #\SPACE #\NEWLINE #\RETURN #\TAB #\PAGE
+                            #\NO-BREAK_SPACE
+                            #\PARAGRAPH_SEPARATOR
+                            #\LINE_SEPARATOR)))
 (defvar *in-qq*)
 (defvar *current-ref*)
 (defparameter *read-suppress* nil)
@@ -453,7 +459,10 @@
                                (%make-text-memory-input-stream input)
                                input))
                     references
-                    toplevel-pos)
+                    toplevel-pos
+                    argument
+                    readtable
+                    terminators)
   (labels
       ((peek ()
          (%stream-peek input))
@@ -481,6 +490,9 @@
                 (setq out (strcat out (next)))
                 (go $next)))
            out))
+
+       (read-integer ()
+         (parse-integer (read-while #'digit-char-p)))
 
        (croak (&rest msg)
          (when *current-file*
@@ -558,18 +570,7 @@
                  (go $next))))))
 
        (terminating-char-p (ch)
-         (%memq ch #(#\( #\) #\[ #\] #\{ #\}
-                     #\# #\; #\` #\' #\" #\|
-                     #\:
-                     #\❰ #\❱
-                     #\SPACE
-                     #\NEWLINE
-                     #\RETURN
-                     #\TAB
-                     #\PAGE
-                     #\NO-BREAK_SPACE
-                     #\PARAGRAPH_SEPARATOR
-                     #\LINE_SEPARATOR)))
+         (%memq ch terminators))
 
        (read-symbol-name (emb-exp)
          (let ((esc nil)
@@ -644,10 +645,12 @@
                          (parse-number part))
                     (intern part *package*)))))))
 
+       (char-constituent-p (ch)
+         (and (regexp-test ch #/[a-z0-9_-]/i)
+              (not (terminating-char-p ch))))
+
        (read-char ()
-         (let ((name (strcat (next)
-                             (read-while (lambda (ch)
-                                           (regexp-test ch #/[a-z0-9_-]/i))))))
+         (let ((name (strcat (next) (read-while #'char-constituent-p))))
            (or (if (regexp-test name #/^U[0-9a-f]{4}$/i)
                    (code-char (parse-integer (substr name 1) 16))
                    (name-char name))
@@ -688,7 +691,15 @@
                (croak "Unsupported feature test " (car test)))))))
 
        (read-sharp (emb-exp end-list allow-eof
-                            &aux (ch (next)))
+                            &aux (ch (progn
+                                       (unless argument
+                                         (setq argument (read-integer)))
+                                       (next))))
+         (when argument
+           (case ch
+             ((#\= #\#))
+             (otherwise
+              (warn (strcat "A numeric argument was ignored in #" argument ch ".")))))
          (case ch
            (#\\ (read-char))
            (#\/ (read-regexp))
@@ -698,7 +709,10 @@
            (#\.
             (let ((tok (read-token)))
               (unless *read-suppress*
-                (eval tok))))
+                (multiple-value-prog1
+                    (eval tok)
+                  (setq readtable *readtable*
+                        terminators (gethash :terminating readtable))))))
            (#\| (skip-multiline-comment) (read-token emb-exp end-list allow-eof))
            (#\+
             (cond (*read-suppress*
@@ -735,16 +749,15 @@
                (read-string-template))
               (t
                (read-base16-number))))
-           ((#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\0)
-            (unread ch)
-            (let ((ref (parse-integer (read-while #'digit-char-p))))
-              (case (setq ch (next))
-                (#\=
-                 (let ((*current-ref* ref))
-                   (maybe-set-ref (read-token))))
-                (#\#
-                 (ref-get ref))
-                (otherwise (croak "Bad character after reference #" ref ch)))))
+           (#\=
+            (unless argument
+              (croak "Missing label for #="))
+            (let ((*current-ref* argument))
+              (maybe-set-ref (read-token))))
+           (#\#
+            (unless argument
+              (croak "Missing label for ##"))
+            (ref-get argument))
            (#\❰
             (read-string-template))
            ((#\j #\J #\c #\C)
@@ -754,7 +767,7 @@
                (read-string-template))
               (t
                (croak "Bad syntax #" ch (peek)))))
-           (otherwise (croak "Unsupported sharp syntax #" (peek)))))
+           (otherwise (croak "Unsupported sharp syntax #" ch))))
 
        (ref-set (ref val)
          (%hash-set val ref references))
@@ -990,18 +1003,26 @@
                   (croak "Unexpected DOT.")))
               sym))))
 
+       (set-argument (value)
+         (setq argument value))
+
        (read-token (&optional emb-exp end-list allow-eof)
          (skip-ws)
          (let ((ch (next))
                (reader nil))
+           (setq argument nil)
            (cond
              ((not ch) (if allow-eof +read-eof+ (croak "Unexpected EOF.")))
-             ((setq reader (and *read-table* (gethash ch *read-table*)))
-              (multiple-value-bind (token decline)
-                  (funcall reader #'the-reader)
-                (if decline
-                    (internal-read-token ch emb-exp end-list allow-eof)
-                    token)))
+             ((setq reader (gethash ch readtable))
+              (let ((val (multiple-value-list (funcall reader #'the-reader))))
+                (cond
+                  ((null val) ;; skip token
+                   (read-token emb-exp end-list allow-eof))
+                  (t (let ((token (car val))
+                           (decline (cadr val)))
+                       (if decline ;; retry with internal reader
+                           (internal-read-token ch emb-exp end-list allow-eof)
+                           token))))))
              ((eq ch end-list)
               +done-list+)
              (t
@@ -1009,7 +1030,9 @@
 
        (read-toplevel (&optional end-list)
          (setq references (make-hash)
-               toplevel-pos nil)
+               toplevel-pos nil
+               readtable *readtable*
+               terminators (gethash :terminating readtable))
          (let* ((*current-reader* #'the-reader)
                 (*in-qq* nil)
                 (*current-ref* nil)
@@ -1034,9 +1057,11 @@
            (:peek-char #'peek)
            (:unread-char #'unread)
            (:skip-whitespace #'skip-ws)
+           (:read-integer #'read-integer)
            (:read-list #'read-list)
            (:read-token #'read-token)
-           (:read-toplevel #'read-toplevel))))
+           (:read-toplevel #'read-toplevel)
+           (:set-argument #'set-argument))))
 
     #'the-reader))
 
@@ -3093,7 +3118,7 @@
                (%stream-put *trace-output* (strcat ";; Compiling " file "..." #\Newline))
                (%gensym-reset)
                (let* ((*package* *package*)
-                      (*read-table* *read-table*)
+                      (*readtable* *readtable*)
                       (*enable-inline* *enable-inline*)
                       (*current-file* file)
                       (*xref-info* (vector))
@@ -3160,7 +3185,7 @@
 
 (defun %load-from-code (code filename)
   (let ((*package* *package*)
-        (*read-table* *read-table*)
+        (*readtable* *readtable*)
         (*enable-inline* *enable-inline*))
     (with-undefined-warnings
       (compile-string code filename))
@@ -3181,7 +3206,7 @@
 
 (defun load (url)
   (let ((*package* *package*)
-        (*read-table* *read-table*)
+        (*readtable* *readtable*)
         (*enable-inline* *enable-inline*))
     (%load url)
     nil))
@@ -3261,7 +3286,7 @@
                        (%stream-put *trace-output* "Compiling " file)
                        (%gensym-reset)
                        (let ((*package* *package*)
-                             (*read-table* *read-table*)
+                             (*readtable* *readtable*)
                              (*enable-inline* *enable-inline*))
                          (compile-string input file t))))
                (output (%:regexp-replace file #/\.lisp$/ ".fasl")))

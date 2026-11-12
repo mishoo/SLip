@@ -95,8 +95,8 @@
 
 (in-package #:queen)
 
-(defparameter *queen-read-table* (make-hash-table))
-(setf *read-table* *queen-read-table*)
+(defparameter *queen-read-table* (copy-readtable))
+(setf *readtable* *queen-read-table*)
 
 (defmacro once-only (names . body)
   (let ((gensyms (mapcar (lambda (_) (gensym)) names)))
@@ -357,10 +357,13 @@ by STRING-DESIGNATOR being its first argument."
     (board-index (- (char-code row) 49)
                  (- (logior 32 (char-code col)) 97))))
 
-(setf (gethash #\$ *read-table*)
-      (lambda (r)
-        (field-index (string (list ((funcall r :read-char))
-                                   ((funcall r :read-char)))))))
+(set-macro-character
+ #\$ (lambda (stream ch)
+       (declare (ignore ch))
+       (field-index (format nil "~c~c"
+                            (read-char stream)
+                            (read-char stream))))
+ t *queen-read-table*)
 
 (defun index-row (index)
   (declare (type board-index index))

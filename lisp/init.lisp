@@ -11,7 +11,7 @@
    '(
 
      &allow-other-keys &aux &body &key &optional &rest &whole &environment *
-     *error-output* *package* *read-table* *standard-input* *standard-output*
+     *error-output* *package* *readtable* *standard-input* *standard-output*
      *trace-output* + - / /= 1+ 1- < <= = > >= abs acos adjoin aif and append
      apply aref asin assert atan atom block boolean boundp caaaar caaadr caaar
      caadar caaddr caadr caar cadaar cadadr cadar caddar cadddr caddr cadr car

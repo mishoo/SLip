@@ -219,7 +219,7 @@
   (%:%make-thread
    (lambda ()
      (let ((*package* (find-package :sl-user))
-           (*read-table* *read-table*))
+           (*readtable* *readtable*))
        (loop (%receive *handlers*))))))
 
 (push :YMACS *features*)
