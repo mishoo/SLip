@@ -203,3 +203,5 @@
                   'type-error
                   :datum ,_place
                   :expected-type ,(or string `',typespec)))))))
+
+(push :slip/conditions *features*)

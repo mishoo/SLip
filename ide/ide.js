@@ -694,30 +694,46 @@ Ymacs_Buffer.newCommands({
     sl_repl_eval: Ymacs_Interactive(function() {
         var self = this;
         var repl_start = self.getq("sl_repl_marker").getPosition();
-        var parser = self.cmd("lisp_make_quick_parser", repl_start);
-        var expr = parser.read();
-        if (!expr) {
+        var code = self.cmd("buffer_substring", repl_start);
+        if (!/\S/.test(code)) {
             self.signalInfo("No input", false, 2000);
             return true;
         }
-        if (expr.partial)
-            return self.cmd("newline_and_indent");
-        var code = self.cmd("buffer_substring", expr.start, expr.end);
-        var h = self.getq("sl_repl_history");
-        if (h[0] != code) {
-            h.unshift(code);
-            localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, 5000)));
-        }
-        self.cmd("goto_char", expr.end);
-        self.cmd("sl_repl_prompt");
         var pak1 = MACHINE().eval_string(false, "%::*PACKAGE*");
-        self.ymacs.run_lisp("READ-EVAL-PRINT", code, function(ret){
-            if (typeof ret != "string") ret = MACHINE().dump(ret);
-            sl_log(ret);
-            var pak2 = MACHINE().eval_string(false, "%::*PACKAGE*");
-            if (pak1 !== pak2) {
+        self.ymacs.run_lisp("REPL-READ", code, function(ret){
+            self.deleteOverlay("match-paren");
+            if (ret.length === 1) {
+                // Successful read. Add to history.
+                var h = self.getq("sl_repl_history");
+                if (h[0] != code) {
+                    h.unshift(code);
+                    localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, 5000)));
+                }
+                // We want to reset the prompt now,
+                // before evaluating the expression.
+                self.cmd("end_of_buffer");
                 self.cmd("sl_repl_prompt");
-                sl_log(";; package changed.");
+                self.ymacs.run_lisp("EVAL-PRINT", ret[0], function (ret) {
+                    if (typeof ret != "string") ret = MACHINE().dump(ret);
+                    sl_log(ret);
+                    var pak2 = MACHINE().eval_string(false, "%::*PACKAGE*");
+                    if (pak1 !== pak2) {
+                        self.cmd("sl_repl_prompt");
+                        sl_log(";; package changed.");
+                    }
+                });
+            } else if (ret.length === 2) {
+                // EOF.
+                self.cmd("newline_and_indent");
+            } else {
+                // reader error
+                self.cmd("goto_char", repl_start);
+                self.cmd("forward_char", ret[4] - 1);
+                setTimeout(() => self.popupMessage({
+                    type: "error",
+                    atCaret: true,
+                    text: ret[1],
+                }), 1);
             }
         });
     }),

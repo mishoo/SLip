@@ -4,9 +4,10 @@
           unread-char read read-from-string read-delimited-list peek-byte
           read-byte read-sequence write-sequence with-input-from-string
           file-position finish-output stream-error stream-error-stream
+          stream-error-line stream-error-column stream-error-position
           end-of-file close copy-readtable make-dispatch-macro-character
           set-dispatch-macro-character get-dispatch-macro-character
-          set-macro-character get-macro-character))
+          set-macro-character get-macro-character reader-error))
 
 (defpackage :sl-stream
   (:use :sl :%)
@@ -16,12 +17,15 @@
 (in-package :sl-stream)
 
 (define-condition stream-error (error)
-  ((stream :initarg :stream :reader stream-error-stream)))
+  ((stream :initarg :stream :reader stream-error-stream)
+   (line :initarg :line :reader stream-error-line)
+   (column :initarg :column :reader stream-error-column)
+   (position :initarg :position :reader stream-error-position)))
 
 (define-condition reader-error (stream-error simple-condition)
   ())
 
-(define-condition end-of-file (stream-error) ())
+(define-condition end-of-file (stream-error simple-condition) ())
 
 (defmacro with-input-from-string ((var str) &body body)
   `(let ((,var (%make-text-memory-input-stream ,str)))
@@ -259,3 +263,5 @@
 
 (defun get-macro-character (char &optional (readtable *readtable*))
   (gethash char readtable))
+
+(push :slip/ansi-read *features*)

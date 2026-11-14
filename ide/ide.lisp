@@ -59,11 +59,27 @@
                         (send-ymacs-reply req-id ,what ret)
                         ret))))))))))
 
+;; XXX: this should be obsoleted by the next handler.. remove.
 (define-handler :read (pak str)
   (let ((*package* (or (and pak (ignore-errors (find-package pak)))
                        *package*)))
     (multiple-value-bind (token pos) (read-from-string str)
       (vector token pos))))
+
+(define-handler :repl-read (code)
+  (block out
+    (let ((expr (handler-case (read-from-string code)
+                  (end-of-file (c)
+                    (return-from out
+                      (vector nil (print-object-to-string c))))
+                  (reader-error (c)
+                    (return-from out
+                      (vector nil
+                              (print-object-to-string c)
+                              (stream-error-line c)
+                              (stream-error-column c)
+                              (stream-error-position c)))))))
+      (vector expr))))
 
 (define-handler :eval (expr)
   (let ((ret (eval expr)))
@@ -92,15 +108,12 @@
     (t
      (print-object-to-string (car vals)))))
 
-(define-handler :read-eval-print (code)
-  (let ((expr (read-from-string code)))
-    (multiple-value-call #'ymacs-print (eval `(let ((,(intern "*") (car *results*))
-                                                    (,(intern "**") (cadr *results*))
-                                                    (,(intern "***") (caddr *results*)))
-                                                ,expr)))))
-
 (define-handler :eval-print (expr)
-  (multiple-value-call #'ymacs-print (eval expr)))
+  (multiple-value-call #'ymacs-print
+                       (eval `(let ((,(intern "*") (car *results*))
+                                    (,(intern "**") (cadr *results*))
+                                    (,(intern "***") (caddr *results*)))
+                                ,expr))))
 
 (define-handler :compile-file (filename)
   (let ((t1 (get-internal-run-time)))

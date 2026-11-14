@@ -440,7 +440,7 @@
 (defvar *in-qq*)
 (defvar *current-ref*)
 (defparameter *read-suppress* nil)
-(defglobal *features* nil)
+(defvar *features* '(:slip))
 (defmacro maybe-set-ref (&body body)
   `(let (($val (progn ,@body)))
      (when *current-ref*
@@ -497,8 +497,33 @@
        (croak (&rest msg)
          (when *current-file*
            (setq *current-pos* (%stream-line input)))
+
+         #-slip/conditions
          (error/wp (strcat msg
-                           " (" (%stream-line input) ":" (%stream-col input) ")")))
+                           " (" (%stream-line input) ":" (%stream-col input) ")"))
+
+         #+slip/conditions
+         (error 'sl:reader-error
+                :stream input
+                :format-control "~{~A~} (~D:~D)"
+                :format-arguments (list msg
+                                        (%stream-line input)
+                                        (%stream-col input))
+                :line (%stream-line input)
+                :column (%stream-col input)
+                :position (%stream-pos input)))
+
+       (croak-eof (&rest msg)
+         #-slip/conditions
+         (apply #'croak msg)
+
+         #+slip/conditions
+         (error 'sl:end-of-file
+                :stream input
+                :format-control "~{~A~} (~D:~D)"
+                :format-arguments (list msg
+                                        (%stream-line input)
+                                        (%stream-col input))))
 
        (skip-ws ()
          (let (ch)
@@ -621,7 +646,7 @@
                      nil)
                     ((and (string= sym "")
                           (not sym-has-esc))
-                     (croak "Empty symbol name (reader bug?)"))
+                     (croak "Empty symbol name or reader bug"))
                     ((string= part "")
                      (setq sym (intern sym #.+keyword-package+))
                      (export sym #.+keyword-package+)
@@ -639,6 +664,9 @@
                (*read-suppress* nil)
                ((string= part ".")
                 +dot-symbol+)
+               ((and (string= part "")
+                     (not part-has-esc))
+                (croak "Empty symbol name or reader bug"))
                (t
                 (or (and (not part-has-esc)
                          (regexp-test part #/^[+-]?[0-9]*\.?[0-9]*$/)
@@ -651,10 +679,10 @@
 
        (read-char ()
          (let ((name (strcat (next) (read-while #'char-constituent-p))))
-           (or (if (regexp-test name #/^U[0-9a-f]{4}$/i)
+           (or *read-suppress*
+               (if (regexp-test name #/^U[0-9a-f]{4}$/i)
                    (code-char (parse-integer (substr name 1) 16))
                    (name-char name))
-               *read-suppress*
                (croak "Invalid character " name))))
 
        (feature-or (exps)
@@ -722,11 +750,11 @@
                   ((test-feature
                     (let ((*package* #.+keyword-package+))
                       (read-token)))
-                   (read-token))
+                   (read-token emb-exp end-list allow-eof))
                   (t
                    (let ((*read-suppress* t))
                      (read-token))
-                   (read-token))))
+                   (read-token emb-exp end-list allow-eof))))
            (#\-
             (cond (*read-suppress*
                    (read-token)
@@ -928,7 +956,7 @@
               (setq tok (read-token nil #\) t))
               (cond
                 ((eq tok +read-eof+)
-                 (croak "Unfinished vector started on " (print-pos start)))
+                 (croak-eof "Unfinished vector started on " (print-pos start)))
                 ((eq tok +done-list+)
                  (go $end))
                 ((eq tok +dot-symbol+)
@@ -954,7 +982,7 @@
               (%rplaca tok (read-token nil end-list t))
               (cond
                 ((eq (car tok) +read-eof+)
-                 (croak "Unfinished list started on " (print-pos start)))
+                 (croak-eof "Unfinished list started on " (print-pos start)))
                 ((eq (car tok) +done-list+)
                  (go $end))
                 ((eq (car tok) +dot-symbol+)
@@ -965,7 +993,7 @@
               (setq tok (read-token nil end-list t))
               (cond
                 ((eq tok +read-eof+)
-                 (croak "Unfinished list started on " (print-pos start)))
+                 (croak-eof "Unfinished list started on " (print-pos start)))
                 ((eq tok +done-list+)
                  (go $end))
                 ((eq tok +dot-symbol+)
@@ -1012,7 +1040,7 @@
                (reader nil))
            (setq argument nil)
            (cond
-             ((not ch) (if allow-eof +read-eof+ (croak "Unexpected EOF.")))
+             ((not ch) (if allow-eof +read-eof+ (croak-eof "Unexpected EOF.")))
              ((setq reader (gethash ch readtable))
               (let ((val (multiple-value-list (funcall reader #'the-reader))))
                 (cond
@@ -1074,8 +1102,7 @@
     `(let ((,seq (vector)))
        (macrolet ((,out args
                     `(%seq-cat ,',seq (list ,@args))))
-         ,@body
-         nil)
+         ,@body)
        ,seq)))
 
 (defmacro return (&optional val)
