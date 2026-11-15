@@ -22,6 +22,15 @@
    (column :initarg :column :reader stream-error-column)
    (position :initarg :position :reader stream-error-position)))
 
+(defmethod initialize-instance :after ((e stream-error) &key)
+  (with-slots (stream) e
+    (unless (slot-boundp e 'line)
+      (setf (slot-value e 'line) (%stream-line stream)))
+    (unless (slot-boundp e 'column)
+      (setf (slot-value e 'column) (%stream-col stream)))
+    (unless (slot-boundp e 'position)
+      (setf (slot-value e 'position) (%stream-pos stream)))))
+
 (define-condition reader-error (stream-error simple-condition)
   ())
 

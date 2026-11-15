@@ -508,10 +508,7 @@
                 :format-control "~{~A~} (~D:~D)"
                 :format-arguments (list msg
                                         (%stream-line input)
-                                        (%stream-col input))
-                :line (%stream-line input)
-                :column (%stream-col input)
-                :position (%stream-pos input)))
+                                        (%stream-col input))))
 
        (croak-eof (&rest msg)
          #-slip/conditions
