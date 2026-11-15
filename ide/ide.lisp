@@ -110,9 +110,10 @@
 
 (define-handler :eval-print (expr)
   (multiple-value-call #'ymacs-print
-                       (eval `(let ((,(intern "*") (car *results*))
-                                    (,(intern "**") (cadr *results*))
-                                    (,(intern "***") (caddr *results*)))
+                       (eval `(progn
+                                (defglobal ,(intern "*") (car *results*))
+                                (defglobal ,(intern "**") (cadr *results*))
+                                (defglobal ,(intern "***") (caddr *results*))
                                 ,expr))))
 
 (define-handler :compile-file (filename)

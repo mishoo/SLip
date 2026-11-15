@@ -162,6 +162,9 @@
      (%:lisp-reader stream))))
 
 (defun read (&optional (input-stream *standard-input*) (eof-error-p t) eof-value recursive-p)
+  (when (eq input-stream t)
+    (setf input-stream *standard-input*))
+  (check-type input-stream text-input-stream)
   (let* ((reader (maybe-recursive-reader input-stream recursive-p))
          (local-eof (funcall reader :eof-value))
          (token (if recursive-p
@@ -176,12 +179,21 @@
        token))))
 
 (defun read-delimited-list (end-char &optional (input-stream *standard-input*) recursive-p)
-  (let* ((reader (maybe-recursive-reader input-stream recursive-p)))
-    (loop for tok = (if recursive-p
-                        ((funcall reader :read-token) nil end-char)
-                        (cdr ((funcall reader :read-toplevel) end-char)))
+  (when (eq input-stream t)
+    (setf input-stream *standard-input*))
+  (check-type input-stream text-input-stream)
+  (let* ((reader (maybe-recursive-reader input-stream recursive-p))
+         (read-token (if recursive-p
+                         (lambda ()
+                           ((funcall reader :read-token) nil end-char))
+                         (lambda ()
+                           (cdr ((funcall reader :read-toplevel) end-char))))))
+    (loop for tok = (funcall read-token)
           until (eq tok %:+done-list+)
-          when (eq tok %:+dot-symbol+) do (error "DOT not allowed in READ-DELIMITED-LIST")
+          when (eq tok %:+dot-symbol+)
+          do (error 'reader-error
+                    :stream input-stream
+                    :format-control "DOT not allowed in READ-DELIMITED-LIST")
           else collect tok)))
 
 (defun read-from-string (string &optional (eof-error-p t) eof-value &key (start 0) end)
@@ -251,10 +263,10 @@
           (%make-dispatcher char readtable))))
 
 (defun set-dispatch-macro-character (char subchar reader &optional (readtable *readtable*))
-  (when (digit-char-p subchar)
-    (error "Dispatch macro subchar cannot be a digit: ~S~S" char subchar))
   (let* ((dispatchers (gethash :dispatchers readtable))
          (dsp (and dispatchers (gethash char dispatchers))))
+    (when (digit-char-p subchar)
+      (error "Dispatch macro subchar cannot be a digit: ~S~S" char subchar))
     (unless dsp
       (error "Character ~S is not a dispatch macro character" char))
     (funcall dsp :set subchar reader)))
@@ -272,5 +284,3 @@
 
 (defun get-macro-character (char &optional (readtable *readtable*))
   (gethash char readtable))
-
-(push :slip/ansi-read *features*)

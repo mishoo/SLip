@@ -154,12 +154,13 @@
       (maybe-xref-info name (if setter 'setf 'defun))
       (let ((parsed-args (parse-lambda-list args))
             (fnid (list nil)))
-        (when (%get-symbol-prop target :inline-request)
-          (cond
-            ((null-lexenv-p)
-             (%set-symbol-prop target :inline t))
-            (t
-             (warn (strcat "Cannot inline function " target " (non-null lexenv)")))))
+        (if (%get-symbol-prop target :inline-request)
+            (cond
+              ((null-lexenv-p)
+               (%set-symbol-prop target :inline t))
+              (t
+               (warn (strcat "Cannot inline function " target " (non-null lexenv)"))))
+            (%set-symbol-prop target :inline nil))
         (%set-symbol-prop target :lambda-list parsed-args)
         (%set-symbol-prop target :lambda-body body)
         (%set-symbol-prop target :fnid fnid)
@@ -432,7 +433,7 @@
 
 (defparameter *readtable*
   (make-hash :terminating '(#\( #\) #\❰ #\❱
-                            #\# #\; #\` #\' #\" #\| #\:
+                            #\# #\; #\` #\' #\" #\: #\,
                             #\SPACE #\NEWLINE #\RETURN #\TAB #\PAGE
                             #\NO-BREAK_SPACE
                             #\PARAGRAPH_SEPARATOR
@@ -594,7 +595,7 @@
        (terminating-char-p (ch)
          (%memq ch terminators))
 
-       (read-symbol-name (emb-exp)
+       (read-symbol-part (emb-exp)
          (let ((esc nil)
                (has-esc nil)
                (ch nil)
@@ -605,23 +606,28 @@
               (cond
                 ((not ch)
                  (when esc
-                   (croak "Unfinished escaped symbol"))
+                   (croak-eof "Unfinished escaped symbol"))
                  (go $end))
+                ((and (not esc)
+                      (terminating-char-p ch))
+                 (unread ch))
                 ((eql ch #\\)
                  (unless (setq ch (next))
-                   (croak "EOF after backslash in symbol"))
+                   (croak-eof "EOF after backslash in symbol"))
                  (setq out (strcat out ch))
                  (go $next))
-                ((and (not emb-exp)
-                      (eql ch #\|))
-                 (setq has-esc t)
-                 (setq esc (not esc))
-                 (go $next))
+                ((eql ch #\|)
+                 (cond
+                   (emb-exp
+                    (unread #\|)
+                    (go $end))
+                   (t
+                    (setq has-esc t)
+                    (setq esc (not esc))
+                    (go $next))))
                 (esc
                  (setq out (strcat out ch))
                  (go $next))
-                ((terminating-char-p ch)
-                 (unread ch))
                 (t
                  (setq out (strcat out (upcase ch)))
                  (go $next)))
@@ -629,7 +635,7 @@
            (values out has-esc)))
 
        (read-symbol (emb-exp)
-         (multiple-value-bind (part part-has-esc) (read-symbol-name emb-exp)
+         (multiple-value-bind (part part-has-esc) (read-symbol-part emb-exp)
            (let (pak internal)
              (cond
                ((eq #\: (peek))
@@ -637,7 +643,7 @@
                 (when (eq #\: (peek))
                   (next)
                   (setq internal t))
-                (multiple-value-bind (sym sym-has-esc) (read-symbol-name emb-exp)
+                (multiple-value-bind (sym sym-has-esc) (read-symbol-part emb-exp)
                   (cond
                     (*read-suppress*
                      nil)
@@ -730,7 +736,7 @@
            (#\/ (read-regexp))
            (#\( (read-vector))
            (#\' (list 'function (read-token)))
-           (#\: (make-symbol (read-symbol-name nil)))
+           (#\: (make-symbol (read-symbol-part nil)))
            (#\.
             (let ((tok (read-token)))
               (unless *read-suppress*
@@ -760,11 +766,11 @@
                   ((not (test-feature
                          (let ((*package* #.+keyword-package+))
                            (read-token))))
-                   (read-token))
+                   (read-token emb-exp end-list allow-eof))
                   (t
                    (let ((*read-suppress* t))
                      (read-token))
-                   (read-token))))
+                   (read-token emb-exp end-list allow-eof))))
            ((#\b #\B) (read-base2-number))
            ((#\o #\O) (read-base8-number))
            ((#\x #\X)
@@ -806,21 +812,21 @@
                  (croak "Reference to undefined label #" ref "#")))))
 
        (read-base2-number ()
-         (let ((digits (read-symbol-name nil)))
+         (let ((digits (read-symbol-part nil)))
            (if (regexp-test digits #/^[01]+$/)
                (parse-integer digits 2)
                (unless *read-suppress*
                  (croak "Bad base2 number: " digits)))))
 
        (read-base8-number ()
-         (let ((digits (read-symbol-name nil)))
+         (let ((digits (read-symbol-part nil)))
            (if (regexp-test digits #/^[0-7]+$/)
                (parse-integer digits 8)
                (unless *read-suppress*
                  (croak "Bad base8 number: " digits)))))
 
        (read-base16-number ()
-         (let ((digits (read-symbol-name nil)))
+         (let ((digits (read-symbol-part nil)))
            (if (regexp-test digits #/^[0-9a-f]+$/i)
                (parse-integer digits 16)
                (unless *read-suppress*
@@ -912,7 +918,7 @@
                   (rec (next) segment)))))))
 
        (read-embedded-exp ()
-         (let* ((exp (read-token t)))
+         (let ((exp (read-token t)))
            (skip-ws)
            (case (next)
              (#\|
@@ -1069,7 +1075,7 @@
                                       tok)))))
 
        (the-reader (what)
-         (case what
+         (ecase what
            (:toplevel (read-toplevel))
            (:pos (%stream-pos input))
            (:col (%stream-col input))
@@ -3314,8 +3320,8 @@
                              (*enable-inline* *enable-inline*))
                          (compile-string input file t))))
                (output (%:regexp-replace file #/\.lisp$/ ".fasl")))
-          (%stream-put *trace-output* "✓ " output " (" (length code) " characters)" #\Newline #\Newline)
-          (%:%http-request output nil nil "PUT" code))))
+          (%:%http-request output nil nil "PUT" code)
+          (%stream-put *trace-output* "✓ " output " (" (length code) " characters)" #\Newline #\Newline))))
     (%stream-put *trace-output* #\Newline ";; Making the bundle" #\Newline)
     (make-fasl-bundle)))
 
