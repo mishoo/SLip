@@ -98,7 +98,7 @@
   (cond
     ((null seq)
      (constantly +no-value+))
-    ((listp seq)
+    ((consp seq)
      (lambda ()
        (if seq (pop seq) +no-value+)))
     ((or (vectorp seq)
@@ -287,10 +287,18 @@
   (apply #'substitute newitem item list :destructive t args))
 
 (defun subseq (list start &optional end)
-  (with-seq-frobnicator (:from-end nil)
-    :collect el))
+  (cond
+    ((listp list)
+     (with-list-frobnicator (:from-end nil)
+       :collect el))
+    ((vectorp list)
+     (%:vector-subseq list start end))
+    ((stringp list)
+     (%:substring list start end))))
 
 (defun (setf subseq) (newseq list start &optional end)
+  (when (stringp list)
+    (error "Cannot (SETF (SUBSEQ string)): strings are immutable"))
   (with-seq-frobnicator (:from-end nil :alt newseq :replace t)
     :do (replace-with newseq-el)
     :finally (return newseq)))

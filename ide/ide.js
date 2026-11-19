@@ -6,7 +6,7 @@ import { LispCons } from "../js/list.js";
 import { LispSymbol, LispProcess } from "../js/types.js";
 import { Ymacs, Ymacs_Keymap, Ymacs_Buffer,
          Ymacs_Interactive, Ymacs_Tokenizer,
-         Ymacs_Lang_Lisp,
+         Ymacs_Lang_Lisp, Ymacs_BaseLang,
          Ymacs_Exception } from
 //"../../ymacs/src/index.js";
 "./ymacs/ymacs.mjs";
@@ -61,7 +61,188 @@ function webdav_save(filename, content, cont) {
     xhr.send(content);
 };
 
-class Repl_Tokenizer extends Ymacs_Lang_Lisp {
+const EMBEDDED_EXP = {};
+
+class Sublang_String extends Ymacs_BaseLang {
+    read() {
+        this.t("string");
+    }
+}
+
+class Lang_SLip extends Ymacs_Lang_Lisp {
+    OPEN_PAREN = {
+        "(" : ")",
+        "{" : "}",
+        "[" : "]",
+        "«" : "»",
+    };
+    CLOSE_PAREN = {
+        ")" : "(",
+        "}" : "{",
+        "]" : "[",
+        "»" : "«",
+    };
+
+    constructor(...args) {
+        super(...args);
+        this._plain = new Sublang_String({
+            stream: this._tok.stream,
+            tok: this._tok
+        });
+        this._mode = new LispCons(this, false);
+        this._html = this._tok.getLanguage("html", { addClass: "submode" });
+        this._css = this._tok.getLanguage("css", { addClass: "submode" });
+        this._js = this._tok.getLanguage("js", { addClass: "submode" });
+        Object.assign(this._html.OVERRIDE_VARS, {
+            syntax_comment_multi: null,
+            syntax_comment_line: {
+                rx: /[^\S\r\n]*\\;+ ?/ygu,
+                ch: "\\;"
+            },
+        });
+    }
+
+    get passedParens() {
+        return [
+            ...super.passedParens,
+            ...this._html.passedParens,
+            ...this._css.passedParens,
+            ...this._js.passedParens,
+            ...this._plain.passedParens,
+        ];
+    }
+
+    mode() {
+        return this._mode.car;
+    }
+
+    upperMode() {
+        return this._mode.cdr?.car;
+    }
+
+    pushMode(m) {
+        this._mode = new LispCons(m, this._mode);
+    }
+
+    popMode() {
+        if (this._mode.cdr) {
+            this._mode = this._mode.cdr;
+        }
+    }
+
+    forgetState(opts) {
+        this._plain.forgetState(opts);
+        this._html.forgetState(opts);
+        this._js.forgetState(opts);
+        this._css.forgetState(opts);
+        super.forgetState(opts);
+        this._mode = new LispCons(this, false);
+    }
+
+    copy() {
+        let _super = super.copy();
+        let _html = this._html.copy();
+        let _css = this._css.copy();
+        let _js = this._js.copy();
+        let _plain = this._plain.copy();
+        let _mode = this._mode;
+        return () => {
+            let self = _super();
+            self._html = _html();
+            self._css = _css();
+            self._js = _js();
+            self._plain = _plain();
+            self._mode = _mode;
+            return self;
+        };
+    }
+
+    readCustom() {
+        if (this.mode() === this) {
+            let s = this._stream, m;
+            if ((m = s.lookingAt(/^#[jxc]?❰/i))) {
+                let hint = m[0][1].toUpperCase();
+                this.pushInParen(m[0], "string-starter");
+                this.pushMode(hint === "X" ? this._html
+                              : hint === "J" ? this._js
+                              : hint === "C" ? this._css
+                              : this._plain);
+                return true;
+            }
+            if (s.lookingAt("❱")) {
+                this.popInParen("❰", 1, "negation");
+                if (this._formStack.cdr.car === EMBEDDED_EXP) {
+                    this._formLen = this.popFormStack();
+                    this.popFormStack();
+                    this.popMode();
+                }
+                return true;
+            }
+            if (this._formStack.cdr.car === EMBEDDED_EXP) {
+                if (s.lookingAt("|")) {
+                    this.t("negation", 1);
+                    return true;
+                }
+            }
+            return super.readCustom();
+        }
+        return this.mode().readCustom();
+    }
+
+    next() {
+        let s = this._stream, m;
+        if (this.mode() !== this) {
+            if (s.lookingAt("\\;")) {
+                this.mode().readCommentLine(/^\\;+/);
+                return;
+            } else if (s.lookingAt("\\")) {
+                this.t("negation");
+                if ((m = s.lookingAt(/^[n]/))) {
+                    this.t("negation", m[0].length);
+                } else if ((m = s.lookingAt(/^;.*/))) {
+                    this.t("comment", m[0].length);
+                } else {
+                    this.mode().next();
+                }
+                return;
+            }
+            if (s.lookingAt("❱")) {
+                this.popInParen(/^#[jxc]?❰$/i, 1, "string-stopper");
+                this.popMode();
+                return;
+            }
+            if (s.lookingAt("❰")) {
+                this.pushInParen("❰", "negation");
+                this.pushFormStack(EMBEDDED_EXP);
+                this.pushFormStack(this._formLen);
+                this._formLen = 0;
+                this.pushMode(this);
+                return;
+            }
+        }
+        this.mode() === this ? super.next() : this.mode().next();
+    }
+
+    indentation() {
+        if (this.mode() === this) {
+            if (this._formStack.cdr.car === EMBEDDED_EXP) {
+                let c1 = this._inParens?.car?.c1;
+                if (c1 != null) return c1 + this.indent_level();
+            }
+            return super.indentation();
+        } else {
+            return this.mode().indentation();
+        }
+    }
+}
+
+Ymacs_Tokenizer.define("sl_lisp", (stream, tok, options = {}) =>
+    new Lang_SLip({ stream, tok, sl_mode: true, ...options }));
+
+class Repl_Tokenizer extends Lang_SLip {
+    forgetState() {
+        super.forgetState({ leaveParens: true });
+    }
     copy() {
         let s = this._stream;
         let buffer = s.buffer;
@@ -90,7 +271,7 @@ class Repl_Tokenizer extends Ymacs_Lang_Lisp {
 }
 
 Ymacs_Tokenizer.define("sl_lisp_repl", (stream, tok, options = {}) =>
-    new Repl_Tokenizer({ stream, tok, ...options }));
+    new Repl_Tokenizer({ stream, tok, sl_mode: true, ...options }));
 
 let Ymacs_Keymap_SL = Ymacs_Keymap.define("slip", {
     "C-c C-c && C-M-x"                      : "sl_eval_sexp",
@@ -206,6 +387,13 @@ class Ymacs_SL extends Ymacs {
             localStorage.setItem(".slip-theme", JSON.stringify(theme));
         }
         return super.setColorTheme(theme);
+    }
+    toggleBarCursor(nosave = false) {
+        super.toggleBarCursor();
+        if (!nosave) {
+            let is_block = this.hasClass("Ymacs-cursor-block");
+            localStorage.setItem(".slip-bar-cursor", JSON.stringify(!is_block));
+        }
     }
 }
 
@@ -491,6 +679,7 @@ Ymacs_Buffer.newCommands({
             frame.redrawModelineWithTimer();
             frame.redrawCaret(true);
         });
+        this.resetUndoQueue();
         this.tokenizer.start();
     },
     sl_lisp_make_quick_parser: function() {
@@ -505,30 +694,46 @@ Ymacs_Buffer.newCommands({
     sl_repl_eval: Ymacs_Interactive(function() {
         var self = this;
         var repl_start = self.getq("sl_repl_marker").getPosition();
-        var parser = self.cmd("lisp_make_quick_parser", repl_start);
-        var expr = parser.read();
-        if (!expr) {
+        var code = self.cmd("buffer_substring", repl_start);
+        if (!/\S/.test(code)) {
             self.signalInfo("No input", false, 2000);
             return true;
         }
-        if (expr.partial)
-            return self.cmd("newline_and_indent");
-        var code = self.cmd("buffer_substring", expr.start, expr.end);
-        var h = self.getq("sl_repl_history");
-        if (h[0] != code) {
-            h.unshift(code);
-            localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, 5000)));
-        }
-        self.cmd("goto_char", expr.end);
-        self.cmd("sl_repl_prompt");
         var pak1 = MACHINE().eval_string(false, "%::*PACKAGE*");
-        self.ymacs.run_lisp("READ-EVAL-PRINT", code, function(ret){
-            if (typeof ret != "string") ret = MACHINE().dump(ret);
-            sl_log(ret);
-            var pak2 = MACHINE().eval_string(false, "%::*PACKAGE*");
-            if (pak1 !== pak2) {
+        self.ymacs.run_lisp("REPL-READ", code, function(ret){
+            self.deleteOverlay("match-paren");
+            if (ret.length === 1) {
+                // Successful read. Add to history.
+                var h = self.getq("sl_repl_history");
+                if (h[0] != code) {
+                    h.unshift(code);
+                    localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, 5000)));
+                }
+                // We want to reset the prompt now,
+                // before evaluating the expression.
+                self.cmd("end_of_buffer");
                 self.cmd("sl_repl_prompt");
-                sl_log(";; package changed.");
+                self.ymacs.run_lisp("EVAL-PRINT", ret[0], function (ret) {
+                    if (typeof ret != "string") ret = MACHINE().dump(ret);
+                    sl_log(ret);
+                    var pak2 = MACHINE().eval_string(false, "%::*PACKAGE*");
+                    if (pak1 !== pak2) {
+                        self.cmd("sl_repl_prompt");
+                        sl_log(";; package changed.");
+                    }
+                });
+            } else if (ret.length === 2) {
+                // EOF.
+                self.cmd("newline_and_indent");
+            } else {
+                // reader error
+                self.cmd("goto_char", repl_start);
+                self.cmd("forward_char", ret[4] - 1);
+                setTimeout(() => self.popupMessage({
+                    type: "error",
+                    atCaret: true,
+                    text: ret[1],
+                }), 1);
             }
         });
     }),
@@ -718,7 +923,6 @@ Ymacs_Buffer.newCommands({
             "Open file": () => {
                 repl.ymacs.run_lisp("READ-EVAL", false, "%::*CORE-FILES*", (files) => {
                     files = LispCons.toArray(files);
-                    files.unshift("lisp/compiler.lisp");
                     repl.cmd("minibuffer_prompt", "Open file: ");
                     repl.cmd("minibuffer_read_string", files, file => {
                         repl.cmd("find_file", file);
@@ -748,7 +952,7 @@ Ymacs_Buffer.newCommands({
             },
             "Load/run test suite": () => {
                 repl.ymacs.run_lisp("READ-EVAL", false, `(sl:load "test/all.lisp")`, () => {
-                    set_repl_input(repl, `(sl-test:run-tests :log nil :all t)`);
+                    set_repl_input(repl, `(sl-test:run-tests :log nil)`);
                     repl.cmd("sl_repl_eval");
                 });
             },
@@ -895,6 +1099,7 @@ Ymacs_Buffer.setGlobal("sl_xref_history", []);
 
 Ymacs_Buffer.newMode("sl_mode", function(){
     this.cmd("lisp_mode", true);
+    this.setTokenizer(new Ymacs_Tokenizer({ type: "sl_lisp", buffer: this }));
     this.pushKeymap(Ymacs_Keymap_SL);
     var save_modeline = this.getq("modeline_custom_handler");
     this.setq("modeline_custom_handler", function(){
@@ -1050,6 +1255,10 @@ export function make_desktop(load_files = []) {
         ymacs.setColorTheme([ "ef-elea-dark" ], true);
     } else {
         ymacs.setColorTheme([ "ef-elea-light" ], true);
+    }
+    let barCursor = localStorage.getItem(".slip-bar-cursor");
+    if (barCursor === "true") {
+        ymacs.toggleBarCursor(true);
     }
     ymacs.addClass("Ymacs-hl-line");
     document.body.appendChild(ymacs.getElement());

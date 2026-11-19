@@ -1,12 +1,28 @@
-;;;; This file implements the compiler.  To bootstrap, it should be
-;;;; compiled using the JavaScript version (compiler.js).  That version
-;;;; will stall so to keep this working with compiler.js you should
-;;;; rely only on the following operators:
+;;;; The following, unfortunately, no longer holds true:
 ;;;;
-;;;; IF, QUOTE, PROGN, SETQ, NOT, C/C, LET, LET*, LABELS, FLET,
-;;;; LAMBDA, FUNCTION and %FN
+;;;; <lies>
+;;;;     This file implements the compiler.  To bootstrap, it should be
+;;;;     compiled using the JavaScript version (compiler.js).  That version
+;;;;     will stall so to keep this working with compiler.js you should
+;;;;     rely only on the following operators:
 ;;;;
-;;;; Don't customize the reader in this file.
+;;;;     IF, QUOTE, PROGN, SETQ, NOT, C/C, LET, LET*, LABELS, FLET,
+;;;;     LAMBDA, FUNCTION and %FN
+;;;;
+;;;;     Don't customize the reader in this file.
+;;;; </lies>
+;;;;
+;;;; Yes, this file implements the compiler. But no, it can no longer be
+;;;; compiled by compiler.js; it needs to be compiled by itself. As I kept
+;;;; adding features, I ended up using them in the compiler itself — that's
+;;;; easy: you compile it once, and then you can use the feature. This is why,
+;;;; for example, I can use defun or defmacro before they are defined.
+;;;;
+;;;; Read “Trusting Trust” by Ken Thompson if you didn't already.
+;;;;
+;;;; At least, it should *only* use features defined here — so, no SETF, no
+;;;; LOOP, no DO, no sequence functions, no FORMAT, etc. Maybe someday I will
+;;;; bootstrap it once again, but for the time being, it has a life of its own.
 
 (defmacro in-package (name)
   `(setq *package* (find-package ',name)))
@@ -114,6 +130,10 @@
            (opt-cons x)))))
    #'qq))
 
+;; XXX: only for global functions for now, and it's risky if they use globals
+;; which are not special (introduced with defconstant or defglobal).
+(defparameter *enable-inline* nil)
+
 (defun declaim-inline (names)
   (when *enable-inline*
     (foreach names
@@ -132,22 +152,25 @@
     (let ((target (or setter name)))
       (check-not-locked target)
       (maybe-xref-info name (if setter 'setf 'defun))
-      (let ((parsed-args (parse-lambda-list args)))
-        (when (%get-symbol-prop target :inline-request)
-          (cond
-            ((null-lexenv-p)
-             (%set-symbol-prop target :inline t))
-            (t
-             (warn (strcat "Cannot inline function " target " (non-null lexenv)")))))
+      (let ((parsed-args (parse-lambda-list args))
+            (fnid (list nil)))
+        (if (%get-symbol-prop target :inline-request)
+            (cond
+              ((null-lexenv-p)
+               (%set-symbol-prop target :inline t))
+              (t
+               (warn (strcat "Cannot inline function " target " (non-null lexenv)"))))
+            (%set-symbol-prop target :inline nil))
         (%set-symbol-prop target :lambda-list parsed-args)
         (%set-symbol-prop target :lambda-body body)
+        (%set-symbol-prop target :fnid fnid)
         `(progn
            ,@(when (%get-symbol-prop target :inline)
                `((%set-symbol-prop ',target :inline t)
                  (%set-symbol-prop ',target :lambda-list ',parsed-args)
                  (%set-symbol-prop ',target :lambda-body ',body)))
            (set-symbol-function! ',target
-                                 (%fn ,name ,args ,@body)))))))
+                                 (%fn-global ,fnid ,name ,args ,@body)))))))
 
 (defun maybe-xref-info (name type)
   (when *xref-info*
@@ -190,7 +213,6 @@
      ,@(when val-passed-p
          `((setq ,name ,val)))))
 
-(defvar *read-table* nil)
 (defvar *package* nil)
 (defvar *current-file* nil)
 (defvar *current-pos* nil)
@@ -210,14 +232,12 @@
 (defvar *trace-output* (%make-text-memory-output-stream))
 (defvar *standard-input*)
 
-;; XXX: only for global functions for now, and it's risky if they use globals
-;; which are not special (introduced with defconstant or defglobal).
-(defparameter *enable-inline* nil)
-
 (defparameter *sealed-packages* (make-weak-hash))
 
 (defun check-not-locked (symbol)
-  (when *sealed-packages*
+  (when (and *sealed-packages*
+             (or (symbol-function symbol)
+                 (%macro symbol)))
     (let ((pak (symbol-package symbol)))
       (when (and (not (eq pak *package*))
                  (gethash pak *sealed-packages*))
@@ -274,6 +294,7 @@
 (defmacro push (obj place)
   `(setq ,place (cons ,obj ,place)))
 
+(declaim (inline map1))
 (defun map1 (func lst)
   (let ((ret '()))
     (tagbody
@@ -283,6 +304,7 @@
          (go :next)))
     (nreverse ret)))
 
+(declaim (inline map2))
 (defun map2 (func lst1 lst2)
   (let ((ret '()))
     (tagbody
@@ -292,6 +314,7 @@
          (go :next)))
     (nreverse ret)))
 
+(declaim (inline map1-vector))
 (defun map1-vector (func lst)
   (let ((ret (vector)))
     (tagbody
@@ -302,6 +325,7 @@
          (go :next)))
     ret))
 
+(declaim (inline map2-vector))
 (defun map2-vector (func lst1 lst2)
   (let ((ret (vector)))
     (tagbody
@@ -312,6 +336,7 @@
          (go :next)))
     ret))
 
+(declaim (inline foreach))
 (defun foreach (lst func)
   (tagbody
    :next
@@ -319,7 +344,8 @@
        (funcall func (pop lst))
        (go :next))))
 
-(defun foreach-index (lst func)
+(declaim (inline foreach/index))
+(defun foreach/index (lst func)
   (let ((index -1))
     (tagbody
      :next
@@ -327,6 +353,7 @@
          (funcall func (pop lst) (incf index))
          (go :next)))))
 
+(declaim (inline filter))
 (defun filter (lst pred)
   (let ((ret nil))
     (tagbody
@@ -402,327 +429,683 @@
 
 (defconstant +keyword-package+ (find-package "KEYWORD"))
 
-;;;; parser/compiler
+;;; BEGIN: reader
 
-(defvar in-qq)
-
-(defun lisp-reader (input eof)
-  (let ((input (if (stringp input)
-                   (%make-text-memory-input-stream input)
-                   input))
-        (references (make-hash)))
-    (labels
-        ((peek ()
-           (%stream-peek input))
-
-         (next ()
-           (%stream-next input))
-
-         (read-while (pred)
-           (let ((out (%make-text-memory-output-stream)))
-             (labels ((rec (ch)
-                        (when (and ch (funcall pred ch))
-                          (%stream-put out (next))
-                          (rec (peek)))))
-               (rec (peek)))
-             (%get-output-stream-string out)))
-
-         (croak (msg)
-           (when *current-file*
-             (setq *current-pos* (%stream-line input)))
-           (error/wp (strcat msg
-                             ", line: " (%stream-line input)
-                             ", col: " (%stream-col input))))
-
-         (skip-ws ()
-           (read-while #'whitespacep))
-
-         (skip (expected)
-           (unless (eq (next) expected)
-             (croak (strcat "Expecting " expected))))
-
-         (read-escaped (start end inces)
-           (skip start)
-           (let ((out (%make-text-memory-output-stream)))
-             (labels ((rec (ch escaped)
-                        (cond
-                          ((not ch)
-                           (croak "Unterminated string or regexp"))
-                          (escaped
-                           (%stream-put out ch)
-                           (rec (next) nil))
-                          ((eq ch end)
-                           (%get-output-stream-string out))
-                          ((eq ch #\\)
-                           (if inces (%stream-put out #\\))
-                           (rec (next) t))
-                          (t (%stream-put out ch)
-                             (rec (next) nil)))))
-               (rec (next) nil))))
-
-         (read-string ()
-           (read-escaped #\" #\" nil))
-
-         (read-regexp ()
-           (let ((str (read-escaped #\/ #\/ t))
-                 (mods (read-while
-                        (lambda (ch)
-                          (%memq (downcase ch)
-                                 #(#\g #\m #\i #\y #\u))))))
-             (make-regexp str (downcase mods))))
-
-         (skip-comment ()
-           (let rec ()
-             (when (and (peek) (not (eql (next) #\Newline)))
-               (rec))))
-
-         (skip-multiline-comment ()
-           (let rec ()
-             (case (peek)
-               ((nil)
-                (croak "Unfinished multiline comment"))
-               (#\|
-                (next)
-                (cond
-                  ((eql (peek) #\#)
-                   (next))
-                  (t (rec))))
-               (t
-                (next)
-                (rec)))))
-
-         (symbol-char-p (ch)
-           (not (%memq ch #(#\( #\) #\[ #\] #\{ #\}
-                            #\# #\; #\` #\' #\" #\|
-                            #\SPACE
-                            #\NEWLINE
-                            #\RETURN
-                            #\TAB
-                            #\PAGE
+(defparameter *readtable*
+  (make-hash :terminating '(#\( #\) #\❰ #\❱
+                            #\# #\; #\` #\' #\" #\: #\,
+                            #\SPACE #\NEWLINE #\RETURN #\TAB #\PAGE
                             #\NO-BREAK_SPACE
                             #\PARAGRAPH_SEPARATOR
-                            #\LINE_SEPARATOR))))
+                            #\LINE_SEPARATOR)))
+(defvar *in-qq*)
+(defvar *current-ref*)
+(defparameter *read-suppress* nil)
+(defvar *features* '(:slip))
+(defmacro maybe-set-ref (&body body)
+  `(let (($val (progn ,@body)))
+     (when *current-ref*
+       (ref-set *current-ref* $val)
+       (setq *current-ref* nil))
+     $val))
+(defconstant +done-list+ (list '+done-list+))
+(defconstant +dot-symbol+ (list '+dot-symbol+))
+(defconstant +read-eof+ (list '+read-eof+))
+(defvar *current-reader*)
 
-         (read-symbol-name ()
-           (let ((esc nil)
-                 (ch nil)
-                 (out (%make-text-memory-output-stream)))
-             (let rec ()
-               (setq ch (peek))
-               (cond
-                 ((not ch)
-                  (if esc
-                      (croak "Unterminated escaped symbol")
-                      (%get-output-stream-string out)))
-                 ((eql ch #\\)
-                  (next)
-                  (unless (peek)
-                    (croak "EOF after backslash in symbol"))
-                  (%stream-put out (next))
-                  (rec))
-                 ((eql ch #\|)
-                  (setq esc (not esc))
-                  (next)
-                  (rec))
-                 (esc
-                  (%stream-put out (next))
-                  (rec))
-                 ((symbol-char-p ch)
-                  (%stream-put out (upcase (next)))
-                  (rec))
-                 (t
-                  (%get-output-stream-string out))))))
+(defun lisp-reader (input
+                    &optional (eof +read-eof+)
+                    &aux
+                    (input (if (stringp input)
+                               (%make-text-memory-input-stream input)
+                               input))
+                    references
+                    toplevel-pos
+                    argument
+                    readtable
+                    terminators)
+  (labels
+      ((peek ()
+         (%stream-peek input))
 
-         (read-symbol ()
-           (let ((str (read-symbol-name)))
-             (when (zerop (length str))
-               (croak (strcat "Bad character (or reader bug) in read-symbol: " (peek))))
-             (aif (and (regexp-test #/^[+-]?[0-9]*\.?[0-9]*$/ str)
-                       (parse-number str))
-                  it
-                  (aif (regexp-exec #/^(.*?)(::?)(.*)$/ str)
-                       (let ((pak (elt it 1))
-                             (sym (elt it 3))
-                             (internal (string= (elt it 2) "::")))
-                         (when (zerop (length sym))
-                           (croak (strcat "Bad symbol name in " str)))
-                         (cond
-                           ((zerop (length pak))
-                            ;; KEYWORD
-                            (setq sym (intern sym +keyword-package+))
-                            (export sym +keyword-package+)
-                            sym)
-                           (t
-                            (setq pak (find-package pak))
-                            (if internal
-                                (intern sym pak)
-                                (or (%find-exported-symbol sym pak)
-                                    (croak (strcat "Symbol " sym " not accessible in package " pak)))))))
-                       (intern str *package*)))))
+       (next ()
+         (%stream-next input))
 
-         (read-char ()
-           (let ((name (strcat (next)
-                               (read-while (lambda (ch)
-                                             (or (char<= #\a ch #\z)
-                                                 (char<= #\A ch #\Z)
-                                                 (char<= #\0 ch #\9)
-                                                 (eq ch #\-)
-                                                 (eq ch #\_)))))))
-             (if (regexp-test #/^U[0-9a-f]{4}$/i name)
-                 (code-char (parse-integer (substr name 1) 16))
-                 (name-char name))))
+       (unread (ch)
+         (%stream-unread input ch))
 
-         (read-sharp ()
-           (skip #\#)
-           (case (peek)
-             (#\\ (next) (read-char))
-             (#\/ (read-regexp))
-             (#\( (apply #'vector (read-list)))
-             (#\' (next) (list 'function (read-token)))
-             (#\: (next) (make-symbol (read-symbol-name)))
-             (#\. (next) (eval (read-token)))
-             (#\| (next) (skip-multiline-comment) (read-token))
-             ((#\b #\B) (next) (read-base2-number))
-             ((#\o #\O) (next) (read-base8-number))
-             ((#\x #\X) (next) (read-base16-number))
-             ((#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\0)
-              (let ((ref (parse-integer
-                          (read-while (lambda (ch)
-                                        (char<= #\0 ch #\9))))))
-                (case (peek)
-                  (#\=
-                   (next)
-                   (ref-set ref (read-token)))
-                  (#\#
-                   (next)
-                   (ref-get ref))
-                  (otherwise (croak (strcat "Bad character after reference #" ref (peek)))))))
-             (otherwise (croak (strcat "Unsupported sharp syntax #" (peek))))))
+       (save-pos ()
+         (list (%stream-line input)
+               (%stream-col input)))
 
-         (ref-set (ref val)
-           (%hash-set val ref references))
+       (print-pos (p)
+         (strcat "line: " (car p) ", col: " (cadr p)))
 
-         (ref-get (ref)
-           (multiple-value-bind (val found)
-               (gethash ref references)
-             (if found
-                 val
-                 (croak (strcat "Reference to undefined label #" ref "#")))))
+       (read-while (pred)
+         (let ((out "")
+               (ch nil))
+           (tagbody
+            $next
+              (when (and (setq ch (peek))
+                         (funcall pred ch))
+                (setq out (strcat out (next)))
+                (go $next)))
+           out))
 
-         (read-base2-number ()
-           (let ((digits (read-symbol-name)))
-             (if (regexp-test #/^[01]+$/ digits)
-                 (parse-integer digits 2)
-                 (croak (strcat "Bad base2 number: " digits)))))
+       (read-integer ()
+         (parse-integer (read-while #'digit-char-p)))
 
-         (read-base8-number ()
-           (let ((digits (read-symbol-name)))
-             (if (regexp-test #/^[0-7]+$/ digits)
-                 (parse-integer digits 8)
-                 (croak (strcat "Bad base8 number: " digits)))))
+       (croak (&rest msg)
+         (when *current-file*
+           (setq *current-pos* (%stream-line input)))
 
-         (read-base16-number ()
-           (let ((digits (read-symbol-name)))
-             (if (regexp-test #/^[0-9a-f]+$/i digits)
-                 (parse-integer digits 16)
-                 (croak (strcat "Bad hex number: " digits)))))
+         #-slip/conditions
+         (error/wp (strcat msg
+                           " (" (%stream-line input) ":" (%stream-col input) ")"))
 
-         (read-quote ()
-           `(quote ,(read-token)))
+         #+slip/conditions
+         (error 'sl:reader-error
+                :stream input
+                :format-control "~{~A~} (~D:~D)"
+                :format-arguments (list msg
+                                        (%stream-line input)
+                                        (%stream-col input))))
 
-         (read-quasiquote ()
-           (skip #\`)
-           (skip-ws)
-           (if (%memq (peek) #(#\( #\` #\' #\,))
-               (let* ((qq (list nil))
-                      (in-qq (cons qq in-qq))
-                      (token (read-token)))
-                 (if (car qq)
-                     (list 'quasiquote token)
-                     (list 'quote token)))
-               (list 'quote (read-token))))
+       (croak-eof (&rest msg)
+         #-slip/conditions
+         (apply #'croak msg)
 
-         (read-comma ()
-           (unless in-qq (croak "Comma outside quasiquote"))
-           (skip #\,)
-           (skip-ws)
-           (let ((qq (car in-qq))
-                 (in-qq (cdr in-qq)))
-             (%rplaca qq t)
-             (if (eq (peek) #\@)
-                 (progn (next)
-                        (list 'qq-splice (read-token)))
-                 (list 'qq-unquote (read-token)))))
+         #+slip/conditions
+         (error 'sl:end-of-file
+                :stream input
+                :format-control "~{~A~} (~D:~D)"
+                :format-arguments (list msg
+                                        (%stream-line input)
+                                        (%stream-col input))))
 
-         (read-list ()
-           (let* ((ret (list nil))
-                  (p ret))
-             (skip #\()
-             (let rec ()
-               (skip-ws)
-               (case (peek)
-                 (#\) (next) (cdr ret))
-                 (#\; (skip-comment) (rec))
-                 (#\.
-                  (next)
-                  (%rplacd p (read-token))
-                  (skip-ws)
-                  (skip #\))
-                  (cdr ret))
-                 ((nil) (croak "Unterminated list"))
-                 (otherwise
-                  (setq p (%rplacd p (cons (read-token) nil)))
-                  (rec))))))
+       (skip-ws ()
+         (let (ch)
+           (tagbody
+            $next
+              (when (and (setq ch (peek))
+                         (whitespacep ch))
+                (next)
+                (go $next)))))
 
-         (read-token ()
-           (skip-ws)
-           (let ((reader (and *read-table* (gethash (peek) *read-table*))))
+       (read-escaped (end inces)
+         (let ((out "")
+               (ch nil)
+               (escaped nil)
+               (start (save-pos)))
+           (tagbody
+            $next
+              (setq ch (next))
+              (cond
+                ((not ch)
+                 (croak "Unfinished string or regexp started on "
+                        (print-pos start)))
+                (escaped
+                 (setq out (strcat out ch)
+                       escaped nil)
+                 (go $next))
+                ((eq ch end)
+                 (go $end))
+                ((eq ch #\\)
+                 (if inces (setq out (strcat out #\\)))
+                 (setq escaped t)
+                 (go $next))
+                (t
+                 (setq out (strcat out ch))
+                 (go $next)))
+            $end)
+           out))
+
+       (read-string ()
+         (read-escaped #\" nil))
+
+       (read-regexp ()
+         (let ((str (read-escaped #\/ t))
+               (mods (read-while
+                      (lambda (ch)
+                        (%memq (downcase ch) "gmiyu")))))
+           (make-regexp str (downcase mods))))
+
+       (skip-comment ()
+         (tagbody
+          $next
+            (when (and (peek) (not (eql (next) #\Newline)))
+              (go $next))))
+
+       (skip-multiline-comment ()
+         (let ((start (save-pos)))
+           (tagbody
+            $next
+              (case (next)
+                ((nil)
+                 (croak "Unfinished multiline comment started on "
+                        (print-pos start)))
+                (#\|
+                 (cond
+                   ((eql (peek) #\#)
+                    (next))
+                   (t (go $next))))
+                (t
+                 (go $next))))))
+
+       (terminating-char-p (ch)
+         (%memq ch terminators))
+
+       (read-symbol-part (emb-exp)
+         (let ((esc nil)
+               (has-esc nil)
+               (ch nil)
+               (out ""))
+           (tagbody
+            $next
+              (setq ch (next))
+              (cond
+                ((not ch)
+                 (when esc
+                   (croak-eof "Unfinished escaped symbol"))
+                 (go $end))
+                ((and (not esc)
+                      (terminating-char-p ch))
+                 (unread ch))
+                ((eql ch #\\)
+                 (unless (setq ch (next))
+                   (croak-eof "EOF after backslash in symbol"))
+                 (setq out (strcat out ch))
+                 (go $next))
+                ((eql ch #\|)
+                 (cond
+                   (emb-exp
+                    (unread #\|)
+                    (go $end))
+                   (t
+                    (setq has-esc t)
+                    (setq esc (not esc))
+                    (go $next))))
+                (esc
+                 (setq out (strcat out ch))
+                 (go $next))
+                (t
+                 (setq out (strcat out (upcase ch)))
+                 (go $next)))
+            $end)
+           (values out has-esc)))
+
+       (read-symbol (emb-exp)
+         (multiple-value-bind (part part-has-esc) (read-symbol-part emb-exp)
+           (let (pak internal)
              (cond
-               (reader
-                (multiple-value-bind (token decline)
-                    (funcall reader input (next) #'the-reader)
-                  (if decline
-                      (read-token)
-                      token)))
+               ((eq #\: (peek))
+                (next)
+                (when (eq #\: (peek))
+                  (next)
+                  (setq internal t))
+                (multiple-value-bind (sym sym-has-esc) (read-symbol-part emb-exp)
+                  (cond
+                    (*read-suppress*
+                     nil)
+                    ((and (string= sym "")
+                          (not sym-has-esc))
+                     (croak "Empty symbol name or reader bug"))
+                    ((string= part "")
+                     (setq sym (intern sym #.+keyword-package+))
+                     (export sym #.+keyword-package+)
+                     sym)
+                    (t
+                     (setq pak (find-package part))
+                     (cond
+                       ((not pak)
+                        (croak "Package " part " not found"))
+                       (internal
+                        (intern sym pak))
+                       (t
+                        (or (%find-exported-symbol sym pak)
+                            (croak "Symbol " sym " not accessible in package " pak))))))))
+               (*read-suppress* nil)
+               ((string= part ".")
+                +dot-symbol+)
+               ((and (string= part "")
+                     (not part-has-esc))
+                (croak "Empty symbol name or reader bug"))
                (t
-                (case (peek)
-                  (#\; (skip-comment) (read-token))
-                  (#\" (read-string))
-                  (#\( (read-list))
-                  (#\# (read-sharp))
-                  (#\` (read-quasiquote))
-                  (#\, (read-comma))
-                  ((#\' #\’) (next) (read-quote))
-                  ((nil) eof)
-                  (otherwise (read-symbol)))))))
+                (or (and (not part-has-esc)
+                         (regexp-test part #/^[+-]?[0-9]*\.?[0-9]*$/)
+                         (parse-number part))
+                    (intern part *package*)))))))
 
-         (read-toplevel ()
-           (labels ((fwd ()
-                      (skip-ws)
-                      (when (eq (peek) #\;)
-                        (skip-comment)
-                        (fwd))))
-             (fwd)
-             (cons (%stream-line input)
-                   (read-token))))
+       (char-constituent-p (ch)
+         (and (regexp-test ch #/[a-z0-9_-]/i)
+              (not (terminating-char-p ch))))
 
-         (the-reader (what)
-           (case what
-             (next (let ((in-qq nil))
-                     (read-toplevel)))
-             (pos (%stream-pos input))
-             (col (%stream-col input))
-             (line (%stream-line input)))))
+       (read-char ()
+         (let ((name (strcat (next) (read-while #'char-constituent-p))))
+           (or *read-suppress*
+               (if (regexp-test name #/^U[0-9a-f]{4}$/i)
+                   (code-char (parse-integer (substr name 1) 16))
+                   (name-char name))
+               (croak "Invalid character " name))))
 
-      #'the-reader)))
+       (feature-or (exps)
+         (cond
+           ((null exps) nil)
+           ((null (cdr exps))
+            (test-feature (car exps)))
+           (t
+            (or (test-feature (car exps))
+                (feature-or (cdr exps))))))
+
+       (feature-and (exps)
+         (cond
+           ((null exps) t)
+           ((null (cdr exps))
+            (test-feature (car exps)))
+           (t
+            (and (test-feature (car exps))
+                 (feature-and (cdr exps))))))
+
+       (test-feature (test)
+         (cond
+           ((atom test)
+            (%memq test *features*))
+           (t
+            (case (car test)
+              (:not
+               (not (test-feature (cadr test))))
+              (:or
+               (feature-or (cdr test)))
+              (:and
+               (feature-and (cdr test)))
+              (otherwise
+               (croak "Unsupported feature test " (car test)))))))
+
+       (read-sharp (emb-exp end-list allow-eof
+                            &aux (ch (progn
+                                       (unless argument
+                                         (setq argument (read-integer)))
+                                       (next))))
+         (when argument
+           (case ch
+             ((#\= #\#))
+             (otherwise
+              (warn (strcat "A numeric argument was ignored in #" argument ch ".")))))
+         (case ch
+           (#\\ (read-char))
+           (#\/ (read-regexp))
+           (#\( (read-vector))
+           (#\' (list 'function (read-token)))
+           (#\: (make-symbol (read-symbol-part nil)))
+           (#\.
+            (let ((tok (read-token)))
+              (unless *read-suppress*
+                (multiple-value-prog1
+                    (eval tok)
+                  (setq readtable *readtable*
+                        terminators (gethash :terminating readtable))))))
+           (#\| (skip-multiline-comment) (read-token emb-exp end-list allow-eof))
+           (#\+
+            (cond (*read-suppress*
+                   (read-token)
+                   (read-token)
+                   nil)
+                  ((test-feature
+                    (let ((*package* #.+keyword-package+))
+                      (read-token)))
+                   (read-token emb-exp end-list allow-eof))
+                  (t
+                   (let ((*read-suppress* t))
+                     (read-token))
+                   (read-token emb-exp end-list allow-eof))))
+           (#\-
+            (cond (*read-suppress*
+                   (read-token)
+                   (read-token)
+                   nil)
+                  ((not (test-feature
+                         (let ((*package* #.+keyword-package+))
+                           (read-token))))
+                   (read-token emb-exp end-list allow-eof))
+                  (t
+                   (let ((*read-suppress* t))
+                     (read-token))
+                   (read-token emb-exp end-list allow-eof))))
+           ((#\b #\B) (read-base2-number))
+           ((#\o #\O) (read-base8-number))
+           ((#\x #\X)
+            (cond
+              ((eq #\❰ (peek))
+               (next)
+               (read-string-template))
+              (t
+               (read-base16-number))))
+           (#\=
+            (unless argument
+              (croak "Missing label for #="))
+            (let ((*current-ref* argument))
+              (maybe-set-ref (read-token))))
+           (#\#
+            (unless argument
+              (croak "Missing label for ##"))
+            (ref-get argument))
+           (#\❰
+            (read-string-template))
+           ((#\j #\J #\c #\C)
+            (cond
+              ((eq #\❰ (peek))
+               (next)
+               (read-string-template))
+              (t
+               (croak "Bad syntax #" ch (peek)))))
+           (otherwise (croak "Unsupported sharp syntax #" ch))))
+
+       (ref-set (ref val)
+         (%hash-set val ref references))
+
+       (ref-get (ref)
+         (multiple-value-bind (val found)
+             (gethash ref references)
+           (if found
+               val
+               (unless *read-suppress*
+                 (croak "Reference to undefined label #" ref "#")))))
+
+       (read-base2-number ()
+         (let ((digits (read-symbol-part nil)))
+           (if (regexp-test digits #/^[01]+$/)
+               (parse-integer digits 2)
+               (unless *read-suppress*
+                 (croak "Bad base2 number: " digits)))))
+
+       (read-base8-number ()
+         (let ((digits (read-symbol-part nil)))
+           (if (regexp-test digits #/^[0-7]+$/)
+               (parse-integer digits 8)
+               (unless *read-suppress*
+                 (croak "Bad base8 number: " digits)))))
+
+       (read-base16-number ()
+         (let ((digits (read-symbol-part nil)))
+           (if (regexp-test digits #/^[0-9a-f]+$/i)
+               (parse-integer digits 16)
+               (unless *read-suppress*
+                 (croak "Bad hex number: " digits)))))
+
+       (read-quote ()
+         (let ((val (maybe-set-ref (list 'quote))))
+           (%rplacd val (list (read-token)))
+           val))
+
+       (read-quasiquote ()
+         (skip-ws)
+         (cond
+           ((%memq (peek) "(`',")
+            (let* ((qq (list nil))
+                   (*in-qq* (cons qq *in-qq*))
+                   (val (maybe-set-ref (list nil))))
+              (%rplacd val (list (read-token)))
+              (if (car qq)
+                  (%rplaca val 'quasiquote)
+                  (%rplaca val 'quote))
+              val))
+           (t
+            (list 'quote (read-token)))))
+
+       (read-comma ()
+         (unless *in-qq* (croak "Comma outside quasiquote"))
+         (skip-ws)
+         (let ((qq (car *in-qq*))
+               (*in-qq* (cdr *in-qq*)))
+           (%rplaca qq t)
+           (if (eq (peek) #\@)
+               (progn (next)
+                      (list 'qq-splice (read-token)))
+               (list 'qq-unquote (read-token)))))
+
+       (trim-end-spaces (str)
+         (regexp-replace str #/[ ]+$/ ""))
+
+       (read-string-template ()
+         (let ((args '())
+               (start (save-pos)))
+           (macrolet
+               ((add-segment (&optional trim)
+                  `(let ((str (%get-output-stream-string segment)))
+                     ,@(when trim
+                         `((setq str (trim-end-spaces str))))
+                     (unless (zerop (length str))
+                       (push str args)))))
+             (let rec ((ch (next))
+                       (segment (%make-text-memory-output-stream)))
+               (case ch
+                 ((nil)
+                  (croak "Unfinished string template started on " (print-pos start)))
+                 (#\\
+                  (cond
+                    ((%:whitespacep (peek))
+                     (skip-ws))
+                    ((eq #\; (peek))
+                     (add-segment t)
+                     (skip-comment))
+                    ((eq #\n (peek))
+                     (next)
+                     (%stream-put segment #\Newline))
+                    ;;; XXX: perhaps add more escape characters?
+                    (t
+                     (%stream-put segment (next))))
+                  (rec (next) segment))
+                 (#\❰
+                  (add-segment)
+                  (push (read-embedded-exp) args)
+                  (rec (next) segment))
+                 (#\❱
+                  (add-segment)
+                  (setq args (nreverse args))
+                  (cond
+                    ((let rec ((args args))
+                       (if args
+                           (multiple-value-bind (constant? value)
+                               (constant-value (car args))
+                             (when constant?
+                               (rec (cdr args))))
+                           t))
+                     (apply #'%:strcat (map1 #'eval args)))
+                    (t
+                     `(%:strcat ,@args))))
+                 (otherwise
+                  (%stream-put segment ch)
+                  (rec (next) segment)))))))
+
+       (read-embedded-exp ()
+         (let ((exp (read-token t)))
+           (skip-ws)
+           (case (next)
+             (#\|
+              (read-embedded-filters exp))
+             (#\❱
+              exp)
+             (otherwise
+              (croak "Unfinished embedded ❰expression❱")))))
+
+       (read-embedded-filters (exp)
+         (let ((filter (read-token t)))
+           (skip-ws)
+           (cond
+             ((consp filter)
+              (setq exp `(,(car filter) ,exp ,@(cdr filter))))
+             ((symbolp filter)
+              (setq exp `(,filter ,exp)))
+             (t
+              (unless *read-suppress*
+                (croak "Invalid filter" (%dump filter)))))
+           (skip-ws)
+           (let ((ch (next)))
+             (case ch
+               (#\❱
+                exp)
+               (#\|
+                (read-embedded-filters exp))
+               (otherwise
+                (unread ch)
+                (read-embedded-filters exp))))))
+
+       (read-vector ()
+         (let ((v (maybe-set-ref (vector)))
+               (tok nil)
+               (start (save-pos)))
+           (tagbody
+            $next
+              (setq tok (read-token nil #\) t))
+              (cond
+                ((eq tok +read-eof+)
+                 (croak-eof "Unfinished vector started on " (print-pos start)))
+                ((eq tok +done-list+)
+                 (go $end))
+                ((eq tok +dot-symbol+)
+                 (if *read-suppress*
+                     (go $next)
+                     (croak "Bad dot in constant vector")))
+                (t
+                 (vector-push tok v)
+                 (go $next)))
+            $end)
+           v))
+
+       (read-list (end-list allow-dot)
+         (let* ((ret (list nil))
+                (p ret)
+                (tok nil)
+                (start (save-pos)))
+           ;; just in case the list immediately references itself (kinda
+           ;; pointless), unroll one iteration so we call maybe-set-ref on the
+           ;; first cell only.
+           (tagbody
+              (setq tok (maybe-set-ref (list nil)))
+              (%rplaca tok (read-token nil end-list t))
+              (cond
+                ((eq (car tok) +read-eof+)
+                 (croak-eof "Unfinished list started on " (print-pos start)))
+                ((eq (car tok) +done-list+)
+                 (go $end))
+                ((eq (car tok) +dot-symbol+)
+                 (croak "Dot cannot start a list"))
+                (t
+                 (setq p (%rplacd p tok))))
+            $next
+              (setq tok (read-token nil end-list t))
+              (cond
+                ((eq tok +read-eof+)
+                 (croak-eof "Unfinished list started on " (print-pos start)))
+                ((eq tok +done-list+)
+                 (go $end))
+                ((eq tok +dot-symbol+)
+                 (unless allow-dot
+                   (croak "Dotted list not allowed here"))
+                 (%rplacd p (read-token))
+                 (unless (eq +done-list+ (read-token nil end-list))
+                   (croak "Bad dotted list"))
+                 (go $end))
+                (t
+                 (setq p (%rplacd p (list tok)))
+                 (go $next)))
+            $end)
+           (cdr ret)))
+
+       (set-toplevel-pos ()
+         (unless (or toplevel-pos *read-suppress*)
+           (setq toplevel-pos (%stream-line input))))
+
+       (internal-read-token (ch emb-exp end-list allow-eof)
+         (case ch
+           (#\; (skip-comment) (read-token emb-exp end-list allow-eof))
+           (#\" (read-string))
+           (#\( (set-toplevel-pos) (read-list #\) t))
+           (#\# (read-sharp emb-exp end-list allow-eof))
+           (#\` (read-quasiquote))
+           (#\, (read-comma))
+           (#\' (read-quote))
+           (otherwise
+            (unread ch)
+            (let ((sym (read-symbol emb-exp)))
+              (when (and (eq +dot-symbol+ sym)
+                         (not end-list))
+                (unless *read-suppress*
+                  (croak "Unexpected DOT.")))
+              sym))))
+
+       (set-argument (value)
+         (setq argument value))
+
+       (read-token (&optional emb-exp end-list allow-eof)
+         (skip-ws)
+         (let ((ch (next))
+               (reader nil))
+           (setq argument nil)
+           (cond
+             ((not ch) (if allow-eof +read-eof+ (croak-eof "Unexpected EOF.")))
+             ((setq reader (gethash ch readtable))
+              (let ((val (multiple-value-list (funcall reader #'the-reader))))
+                (cond
+                  ((null val) ;; skip token
+                   (read-token emb-exp end-list allow-eof))
+                  (t (let ((token (car val))
+                           (decline (cadr val)))
+                       (if decline ;; retry with internal reader
+                           (internal-read-token ch emb-exp end-list allow-eof)
+                           token))))))
+             ((eq ch end-list)
+              +done-list+)
+             (t
+              (internal-read-token ch emb-exp end-list allow-eof)))))
+
+       (read-toplevel (&optional end-list)
+         (setq references (make-hash)
+               toplevel-pos nil
+               readtable *readtable*
+               terminators (gethash :terminating readtable))
+         (let* ((*current-reader* #'the-reader)
+                (*in-qq* nil)
+                (*current-ref* nil)
+                (tok (read-token nil end-list t)))
+           (cons toplevel-pos (if *read-suppress*
+                                  nil
+                                  (if (eq tok +read-eof+)
+                                      eof
+                                      tok)))))
+
+       (the-reader (what)
+         (ecase what
+           (:toplevel (read-toplevel))
+           (:pos (%stream-pos input))
+           (:col (%stream-col input))
+           (:line (%stream-line input))
+           (:stream input)
+           (:eof-value eof)
+           (:save-pos #'save-pos)
+           (:print-pos #'print-pos)
+           (:read-char #'next)
+           (:peek-char #'peek)
+           (:unread-char #'unread)
+           (:skip-whitespace #'skip-ws)
+           (:read-integer #'read-integer)
+           (:read-list #'read-list)
+           (:read-token #'read-token)
+           (:read-toplevel #'read-toplevel)
+           (:set-argument #'set-argument))))
+
+    #'the-reader))
+
+;;; END: reader
+
+;;; compiler...
 
 (defmacro with-seq-output (out . body)
   (let ((seq (gensym)))
     `(let ((,seq (vector)))
-       (flet ((,out args
-                (%seq-cat ,seq args)))
-         ,@body
-         nil)
+       (macrolet ((,out args
+                    `(%seq-cat ,',seq (list ,@args))))
+         ,@body)
        ,seq)))
 
 (defmacro return (&optional val)
@@ -759,6 +1142,7 @@
 
 (defun parse-lambda-list (args)
   (let ((all nil)
+        (aux-all nil)
         (required nil)
         (optional nil)
         (rest nil)
@@ -768,16 +1152,18 @@
         (allow-other-keys nil))
     (labels
         ((symp (x)
-           (and x (symbolp x)
-                (not (eq x t))
-                (not (lambda-keyword-p x))))
+           (and x (not (eq x t)) (symbolp x)))
 
-         (add (name)
+         (add (name &optional is-aux)
            (unless (symp name)
              (error/wp (strcat "Invalid name in lambda list " name)))
-           (when (%memq name all)
-             (error/wp (strcat "Duplicate name in lambda list " name)))
-           (push name all)
+           (cond
+             (is-aux
+              (push name aux-all))
+             (t
+              (when (%memq name all)
+                (error/wp (strcat "Duplicate name in lambda list " name)))
+              (push name all)))
            name)
 
          (rec (args)
@@ -794,7 +1180,6 @@
                  (rec (cdr args))
                  (push (add (car args)) required))))
              ((symp args)
-              (assert (not rest) "&rest already given")
               (setq rest (add args)))
              (t
               (error/wp "Bad lambda list"))))
@@ -864,10 +1249,10 @@
              (rec-aux (cdr args)))
            (cond
              ((consp (car args))
-              (add (caar args))
+              (add (caar args) t)
               (push (car args) aux))
              ((symp (car args))
-              (push (list (add (car args))) aux))
+              (push (list (add (car args) t)) aux))
              (t
               (error/wp "Bad &aux parameter in lambda list")))))
 
@@ -879,7 +1264,7 @@
             :has-key has-key
             :aux aux
             :aok allow-other-keys
-            :names all))))
+            :names (nconc all aux-all)))))
 
 ;; INLINE-CALL takes a parsed lambda list (as returned by PARSE-LAMBDA-LIST
 ;; above), a list of VALUES to bind arguments to (forms), and a BODY, and
@@ -1017,10 +1402,6 @@
     `(let ,(nreverse parallel)
        (let* ,(nreverse sequential)
          ,@body))))
-
-(defun %log (data)
-  (console.dir data)
-  data)
 
 ;;;; This has been implemented as primitive (%:%find-in-env) because it's called
 ;;;; a lot during compilation and it's embarrasingly slow.
@@ -1383,7 +1764,7 @@
 
 (defun identity (x) x)
 
-(define-compiler-macro identity (x) x)
+(define-compiler-macro identity (x) `(prog1 ,x))
 
 (defun complement (f)
   (lambda args
@@ -1399,14 +1780,24 @@
     value))
 
 (define-compiler-macro constantly (value)
-  `(lambda $_
-     (declare (ignore $_))
-     ,value))
+  (cond
+    ((or (safe-atom-p value)
+         (and (consp value)
+              (eq 'quote (car value))))
+     `(lambda $_
+        (declare (ignore $_))
+        ,value))
+    (t
+     (let ((v (gensym)))
+       `(let ((,v ,value))
+          (lambda $_
+            (declare (ignore $_))
+            ,v))))))
 
 (define-compiler-macro zerop (value)
   (cond
     ((eq value 0) t)
-    (t `(= 0 ,value))))
+    (t `(= ,value 0))))
 
 (flet ((eq-cm (form a b)
          (cond
@@ -1423,6 +1814,21 @@
 
 (define-compiler-macro null (lst)
   `(not ,lst))
+
+(define-compiler-macro strcat (&whole form &rest args)
+  (let* ((changed nil)
+         (args (map1 (lambda (x)
+                       (cond
+                         ((and (consp x)
+                               (eq 'strcat (car x)))
+                          (setq changed t)
+                          (cdr x))
+                         (t
+                          (list x))))
+                     args)))
+    (if changed
+        `(strcat ,@(apply #'append args))
+        form)))
 
 (defun make-compiler-env ()
   ;; :lex should match the runtime lexical environment; both
@@ -1468,11 +1874,13 @@
 
     ((and (consp form)
           (eq 'quote (car form))
+          (listp (cdr form))
           (null (cddr form)))
      (values t (cadr form)))
 
     ((and (consp form)
           (eq 'progn (car form))
+          (listp (cdr form))
           (null (cddr form)))
      (constant-value (cadr form)))
 
@@ -1550,21 +1958,8 @@
          ,@body))))
 
 (defun quote-if-you-must (x)
-  (cond
-    ((or (eq x t)
-         (eq x nil)
-         (stringp x)
-         (numberp x)
-         (characterp x)
-         (keywordp x)
-         (regexpp x)
-         (vectorp x)
-         (functionp x)
-         (%structp x)
-         (%std-instance-p x))
-     x)
-    (t
-     `',x)))
+  (multiple-value-bind (const? val) (constant-value x)
+    (if const? val `',x)))
 
 (defconstant *lambda-syms* '(lambda λ %fn))
 
@@ -1589,7 +1984,7 @@
            ;; generate cases array and jumptable (addrs), as well as code for
            ;; handling each case.
            (with-seq-output <<
-             (catch 'done
+             (block done
                (foreach (cddr form)
                  (lambda (x)
                    (when (car x)
@@ -1625,7 +2020,7 @@
                              (vector (vector "JUMP" end-addr))))
                        ;; if we compiled the default case, we can stop.
                        (when def-addr
-                         (throw 'done nil)))))))
+                         (return-from done nil)))))))
              ;; when no default case was present, we generate one which
              ;; returns NIL, or calls %ECASE-ERROR (if the form was ECASE).
              (unless def-addr
@@ -1653,8 +2048,7 @@
       ;; final code now.
       (with-seq-output <<
         (<< expr-code
-            (vector (vector "CONST" cases)
-                    (vector "CASE" addrs))
+            (vector (vector "CASE" addrs cases))
             body-code
             (when more?
               (vector end-addr)))))))
@@ -1662,6 +2056,8 @@
 (defparameter *tagbody-dynest* 0
   "Will keep track of dynamic environment nesting while compiling a TAGBODY
   (specifically, UNWIND-PROTECT and CATCH forms surrounding GO)")
+
+(defparameter *current-function* nil)
 
 (labels
     ((assert (p msg)
@@ -1835,10 +2231,15 @@
              (when val?
                (%seq (comp-lambda (cadr x) (caddr x) (cdddr x) env)
                      (unless more? (gen "RET")))))
+            ((%fn-global)
+             (when val?
+               (pop x) ; now the first arg is FNID (last for comp-lambda)
+               (%seq (comp-lambda (cadr x) (caddr x) (cdddr x) env (car x))
+                     (unless more? (gen "RET")))))
             ((function)
              (arg-count x 1 1)
-             (let ((sym (function-name (cadr x))))
-               (when val?
+             (when val?
+               (let ((sym (function-name (cadr x))))
                  (cond
                    ((when (and (consp sym)
                                (%memq (car sym) *lambda-syms*))
@@ -1984,7 +2385,8 @@
           (%seq (comp first env t t)
                 (comp-seq rest env nil t)
                 (unless more? (gen "RET"))))
-         ((comp first env t more?))))
+         (t
+          (comp first env t more?))))
 
      (comp-prog1 (first rest env val? more?)
        (cond
@@ -1995,7 +2397,8 @@
                 (gen "VALUES" 1)
                 (comp-seq rest env nil t)
                 (unless more? (gen "RET"))))
-         ((%seq (comp first env t t)
+         (t
+          (%seq (comp first env t t)
                 (gen "VALUES" 1)
                 (unless more? (gen "RET"))))))
 
@@ -2196,22 +2599,38 @@
           (comp (car exps) env val? more?))))
 
      (comp-apply (apply? f args env val? more?)
-       (if (or (safe-atom-p f)
-               (and (consp f)
-                    (or (%memq (car f) *lambda-syms*)
-                        (eq (car f) 'function)))
-               (let rec ((args args))
-                 (if (not args)
-                     t
-                     (and (safe-atom-p (car args))
-                          (rec (cdr args))))))
-           (comp-call nil f args env val? more? :apply apply?)
-           (comp-call t (if apply? 'apply 'funcall)
-                      (list* f args) env val? more? :apply apply?)))
+       (cond
+         ((and (consp f)
+               (eq (car f) 'function)
+               (symbolp (cadr f))
+               (find-func (cadr f) env))
+          (comp-call t (cadr f) args env val? more? :apply apply?))
+         ((or (safe-atom-p f)
+              (and (consp f)
+                   (or (%memq (car f) *lambda-syms*)
+                       (eq (car f) 'function)))
+              (let rec ((args args))
+                (if (not args)
+                    t
+                    (and (safe-atom-p (car args))
+                         (rec (cdr args))))))
+          (comp-call nil f args env val? more? :apply apply?))
+         (t
+          (comp-call t (if apply? 'apply 'funcall)
+                     (list* f args) env val? more? :apply apply?))))
 
+     ;; XXX: this got too messy and I should revisit and perhaps rewrite. What
+     ;; even is LOCAL here?
      (comp-call (local f args env val? more? &key apply)
-       (labels ((mkret (the-function)
+       (labels ((mkret (the-function self-call)
                   (cond
+                    ((and more? self-call)
+                     (let ((k (mklabel)))
+                       (%seq (gen "SAVE" k)
+                             (comp-arguments args env)
+                             (gen "SELF" (if apply (- (length args)) (length args)))
+                             (vector k)
+                             (unless val? (gen "POP")))))
                     (more? (let ((k (mklabel)))
                              (%seq (gen "SAVE" k)
                                    (comp-arguments args env)
@@ -2219,6 +2638,9 @@
                                    (gen (if apply "APPLY" "CALL") (length args))
                                    (vector k)
                                    (unless val? (gen "POP")))))
+                    (self-call
+                     (%seq (comp-arguments args env)
+                           (gen "SELF" (if apply (- (length args)) (length args)))))
                     (t (%seq (comp-arguments args env)
                              the-function
                              (gen (if apply "APPLY" "CALL") (length args))))))
@@ -2232,7 +2654,10 @@
                           (unless (eq form 'decline)
                             (return-from maybe-inline-global
                               (comp form env val? more?)))))))
-                  (mkret (gen "FGVAR" (unknown-function f)))))
+                  (mkret (gen "FGVAR" (unknown-function f))
+                         (and *current-function*
+                              (eq *current-function*
+                                  (%:%get-symbol-prop f :fnid))))))
          (cond
            ((or (numberp f)
                 (stringp f)
@@ -2245,7 +2670,10 @@
             (let ((localfun (find-func f env)))
               (cond
                 (localfun
-                 (mkret (gen "LVAR" (car localfun) (cadr localfun))))
+                 (mkret (gen "LVAR" (car localfun) (cadr localfun))
+                        (and *current-function*
+                             (eq *current-function*
+                                 (getf (cddr localfun) :fnid)))))
                 ((%primitivep f)
                  (if (and (not val?) (not (%prim-side-effects f)))
                      (comp-seq args env nil more?)
@@ -2284,7 +2712,7 @@
                            (args (pop f))
                            (body f))
                        (comp-inner-lambda name args body env val? more?))))))
-           (t (mkret (comp f env t t))))))
+           (t (mkret (comp f env t t) nil)))))
 
      (comp-simple-lambda (name required rest body env val? more?)
        (with-seq-output <<
@@ -2295,7 +2723,7 @@
                            (append required (list rest))
                            required))
                  (specials 0))
-             (foreach-index args
+             (foreach/index args
                (lambda (name index)
                  (when (or (%specialp name)
                            (%memq name locally-special))
@@ -2384,11 +2812,12 @@
            (t
             (comp-simple-lambda name required rest body env val? more?)))))
 
-     (comp-lambda (name args body env)
-       (prog2
-           (incf *tagbody-dynest*)
-           (gen "FN" (comp-inner-lambda name args body env t nil) name)
-         (decf *tagbody-dynest*)))
+     (comp-lambda (name args body env &optional fnid)
+       (let ((*current-function* fnid))
+         (prog2
+             (incf *tagbody-dynest*)
+             (gen "FN" (comp-inner-lambda name args body env t nil) name)
+           (decf *tagbody-dynest*))))
 
      (comp-lambda-body (name body env val? more?)
        (if name
@@ -2420,15 +2849,26 @@
             (let* ((bindings (get-bindings bindings nil))
                    (names (car bindings))
                    (funcs (cadr bindings))
-                   (len (length names)))
+                   (len (length names))
+                   (fnids nil))
               (flet ((extenv ()
-                       (setq env (extenv env :lex (map1-vector (lambda (name)
-                                                                 (list name :func))
-                                                               names)))
+                       (setq env (extenv env :lex
+                                         (map1-vector
+                                          (lambda (name)
+                                            `(,name :func
+                                              ,@(when labels?
+                                                  (let ((id (list nil)))
+                                                    (push id fnids)
+                                                    `(:fnid ,id)))))
+                                          names)))
                        (<< (gen "FRAME"))))
-                (when labels? (extenv))
+                (when labels?
+                  (extenv)
+                  (setq fnids (nreverse fnids)))
                 (map2 (lambda (name func)
-                        (<< (with-env (comp-lambda name (car func) (cdr func) env))))
+                        (<< (with-env (comp-lambda name (car func) (cdr func) env
+                                                   (when labels?
+                                                     (pop fnids))))))
                       names funcs)
                 (unless labels? (extenv))
                 (<< (if (> len 1) (gen "VARS" len) (gen "VAR")))
@@ -2486,7 +2926,7 @@
                 (gen "MVB" (length names)))
             (with-declarations body
               (let ((specials 0))
-                (foreach-index names
+                (foreach/index names
                   (lambda (name index)
                     (when (or (%specialp name)
                               (%memq name locally-special))
@@ -2501,7 +2941,8 @@
                   (t
                    (<< (with-env (comp-seq body env val? nil)))))))))
          (t
-          (comp-decl-seq (list* values-form body) env val? more?))))
+          (%seq (comp values-form env nil t)
+                (comp-decl-seq body env val? more?)))))
 
      (comp-values (forms env val? more?)
        (cond
@@ -2540,7 +2981,7 @@
                      (specials 0))
                 (foreach vals (lambda (val) (<< (comp val env t t))))
                 (<< (gen "LET" (length names)))
-                (foreach-index names
+                (foreach/index names
                   (lambda (name index)
                     (when (or (%specialp name)
                               (%memq name locally-special))
@@ -2658,7 +3099,7 @@
                         (setq link-addr (+ link-addr (length code)))
                         (%seq-cat all-code (list code)))))
                   (rec ()
-                    (let* ((token (funcall reader 'next))
+                    (let* ((token (funcall reader :toplevel))
                            (form (cdr token)))
                       (when (or (eq form 'EOF)
                                 (zerop (mod (%stream-col *trace-output*) 70)))
@@ -2695,7 +3136,7 @@
                     (%seq-cat all-code (list code)))))
 
               (comp-forms (reader)
-                (let* ((token (funcall reader 'next))
+                (let* ((token (funcall reader :toplevel))
                        (form (cdr token)))
                   (unless (eq form 'EOF)
                     (let ((*current-pos* (car token)))
@@ -2707,7 +3148,7 @@
                (%stream-put *trace-output* (strcat ";; Compiling " file "..." #\Newline))
                (%gensym-reset)
                (let* ((*package* *package*)
-                      (*read-table* *read-table*)
+                      (*readtable* *readtable*)
                       (*enable-inline* *enable-inline*)
                       (*current-file* file)
                       (*xref-info* (vector))
@@ -2741,11 +3182,6 @@
           (rec)
           result))))
 
-(defun read1-from-string (str)
-  (let ((reader (lisp-reader str 'EOF)))
-    (vector (cdr (funcall reader 'next))
-            (funcall reader 'pos))))
-
 (defun %with-undefined-warnings (thunk)
   (let ((*unknown-functions* nil)
         (*unknown-variables* nil))
@@ -2774,8 +3210,16 @@
       (labels ((rec (last expr)
                  (if (eq expr 'EOF) last
                      (rec ((compile (list 'lambda nil expr)))
-                          (cdr (funcall reader 'next))))))
-        (rec nil (cdr (funcall reader 'next)))))))
+                          (cdr (funcall reader :toplevel))))))
+        (rec nil (cdr (funcall reader :toplevel)))))))
+
+(defun %load-from-code (code filename)
+  (let ((*package* *package*)
+        (*readtable* *readtable*)
+        (*enable-inline* *enable-inline*))
+    (with-undefined-warnings
+      (compile-string code filename))
+    nil))
 
 (defun %load (url)
   (%stream-put *trace-output* (strcat ";; Loading " url #\Newline))
@@ -2792,7 +3236,7 @@
 
 (defun load (url)
   (let ((*package* *package*)
-        (*read-table* *read-table*)
+        (*readtable* *readtable*)
         (*enable-inline* *enable-inline*))
     (%load url)
     nil))
@@ -2833,8 +3277,9 @@
 (defcompiler ecase (&rest args)
   (apply #'compile-case args))
 
-(defconstant *core-files*
-  '("lisp/init.lisp"
+(defparameter *core-files*
+  '("lisp/compiler.lisp"
+    "lisp/init.lisp"
     "lisp/array.lisp"
     "lisp/byte.lisp"
     "lisp/hash.lisp"
@@ -2857,11 +3302,10 @@
 (defun make-fasl-bundle (&optional (output "slip-bundle.fasl"))
   (%gensym-reset)
   (with-undefined-warnings
-    (compile-bundle (list* "lisp/compiler.lisp" *core-files*) output)))
+    (compile-bundle *core-files* output)))
 
 (defun recompile-everything ()
   (let ((files (list* "lisp/compiler.lisp" ;; compile this one twice.
-                      "lisp/compiler.lisp"
                       *core-files*)))
     ;; generate individual fasl-s
     (foreach files
@@ -2872,12 +3316,12 @@
                        (%stream-put *trace-output* "Compiling " file)
                        (%gensym-reset)
                        (let ((*package* *package*)
-                             (*read-table* *read-table*)
+                             (*readtable* *readtable*)
                              (*enable-inline* *enable-inline*))
                          (compile-string input file t))))
-               (output (%:replace-regexp #/\.lisp$/ file ".fasl")))
-          (%stream-put *trace-output* "✓ " output " (" (length code) " characters)" #\Newline #\Newline)
-          (%:%http-request output nil nil "PUT" code))))
+               (output (%:regexp-replace file #/\.lisp$/ ".fasl")))
+          (%:%http-request output nil nil "PUT" code)
+          (%stream-put *trace-output* "✓ " output " (" (length code) " characters)" #\Newline #\Newline))))
     (%stream-put *trace-output* #\Newline ";; Making the bundle" #\Newline)
     (make-fasl-bundle)))
 

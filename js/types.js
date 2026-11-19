@@ -330,12 +330,14 @@ export class LispPackage {
         this.symbols = new LispHash();
         this.exports = new Set();
         this.uses = [];
-        this.props = new Map();
+        this.props = null;
     }
     setProp(key, val) {
+        if (!this.props) this.props = new Map();
         return this.props.set(key, val), val;
     }
     getProp(key) {
+        if (!this.props) return false;
         return this.props.get(key) ?? false;
     }
     toString() { return "#<PACKAGE " + this.name + ">" }
@@ -359,6 +361,9 @@ export class LispPackage {
         this.exports.delete(name);
     }
     export(sym) {
+        if (typeof sym === "string") {
+            sym = this.find(sym) || this.intern(sym);
+        }
         let name = LispSymbol.symname(sym);
         if (!this.exports.has(name)) {
             this.exports.add(name);
@@ -449,20 +454,20 @@ export class LispSymbol {
         return this.get(name, LispPackage.get("KEYWORD"));
     }
     constructor(name, pak) {
-        if (name) {
-            this.name = name + "";
-            this.pak = pak || false;
-            this.value = undefined;
-            this.vlist = new Map();
-            this.plist = false;
-            this.primitive = false;
-            this.function = false;
-        }
+        this.name = name + "";
+        this.pak = pak || false;
+        this.value = undefined;
+        this.vlist = null;
+        this.plist = false;
+        this.primitive = false;
+        this.function = false;
     }
     setv(key, val) {
+        if (!this.vlist) this.vlist = new Map();
         return this.vlist.set(key, val), val;
     }
     getv(key) {
+        if (!this.vlist) return false;
         return this.vlist.get(key) ?? false;
     }
     macro() {

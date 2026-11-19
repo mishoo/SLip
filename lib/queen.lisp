@@ -95,8 +95,8 @@
 
 (in-package #:queen)
 
-(defparameter *queen-read-table* (make-hash-table))
-(setf *read-table* *queen-read-table*)
+(defparameter *queen-read-table* (copy-readtable))
+(setf *readtable* *queen-read-table*)
 
 (defmacro once-only (names . body)
   (let ((gensyms (mapcar (lambda (_) (gensym)) names)))
@@ -257,12 +257,12 @@ by STRING-DESIGNATOR being its first argument."
 (defconstant +PAWN+       #x10)
 (defconstant +KING+       #x20)
 
-(defconstant +WQUEEN+     (logior #x01 #x40))
-(defconstant +WROOK+      (logior #x02 #x40))
-(defconstant +WKNIGHT+    (logior #x04 #x40))
-(defconstant +WBISHOP+    (logior #x08 #x40))
-(defconstant +WPAWN+      (logior #x10 #x40))
-(defconstant +WKING+      (logior #x20 #x40))
+(defconstant +WQUEEN+     #.(logior #x01 #x40))
+(defconstant +WROOK+      #.(logior #x02 #x40))
+(defconstant +WKNIGHT+    #.(logior #x04 #x40))
+(defconstant +WBISHOP+    #.(logior #x08 #x40))
+(defconstant +WPAWN+      #.(logior #x10 #x40))
+(defconstant +WKING+      #.(logior #x20 #x40))
 
 (defconstant +PROMOTABLE+ #x0f)
 (defconstant +CAPTURABLE+ #x3f)
@@ -357,11 +357,13 @@ by STRING-DESIGNATOR being its first argument."
     (board-index (- (char-code row) 49)
                  (- (logior 32 (char-code col)) 97))))
 
-(setf (gethash #\$ *read-table*)
-      (lambda (stream ch lisp-reader)
-        (declare (ignore ch lisp-reader))
-        (field-index (string (list (read-char stream)
-                                   (read-char stream))))))
+(set-macro-character
+ #\$ (lambda (stream ch)
+       (declare (ignore ch))
+       (field-index (format nil "~c~c"
+                            (read-char stream)
+                            (read-char stream))))
+ t *queen-read-table*)
 
 (defun index-row (index)
   (declare (type board-index index))
@@ -581,10 +583,10 @@ by STRING-DESIGNATOR being its first argument."
                  (loop for ch = (peek)
                        for col upfrom 0
                        do (cond
-                            ((member ch '(#\p #\n #\k #\b #\r #\q #\P #\N #\K #\B #\R #\Q))
+                            ((find ch "pnkbrqPNKBRQ")
                              (next)
                              (board-set-rc board row col (char-piece ch)))
-                            ((member ch '(#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8))
+                            ((find ch "12345678")
                              (next)
                              (dotimes (i (- (char-code ch) 48))
                                (board-set-rc board row col 0)
@@ -607,7 +609,7 @@ by STRING-DESIGNATOR being its first argument."
                (read-castling ()
                  (if (eql (peek) #\-)
                      (next)
-                     (loop while (member (peek) '(#\k #\q #\K #\Q))
+                     (loop while (find (peek) "kqKQ")
                            do (case (next)
                                 (#\k (setf state (logior state +BLACK-OO+)))
                                 (#\q (setf state (logior state +BLACK-OOO+)))
@@ -622,8 +624,8 @@ by STRING-DESIGNATOR being its first argument."
                        (setf (game-enpa game) nil))
                      (let ((col (next))
                            (row (next)))
-                       (unless (and (member col '(#\a #\b #\c #\d #\e #\f #\g #\h #\A #\B #\C #\D #\E #\F #\G #\H))
-                                    (member row '(#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8)))
+                       (unless (and (find col "abcdefghABCDEFGH")
+                                    (find row "12345678"))
                          (error "Invalid en-passant field"))
                        (setf (game-enpa game)
                              (board-index (- (char-code row) 49)
@@ -1193,8 +1195,10 @@ by STRING-DESIGNATOR being its first argument."
                      (return-from matches m)))))))
 
       (with-parse-stream in
-        (labels ((read-piece ()
-                   (let* ((ch (peek))
+        (labels ((read-piece (&optional upcase)
+                   (let* ((ch (if upcase
+                                  (char-upcase (peek))
+                                  (peek)))
                           (p (and ch (char-piece ch))))
                      (when (and p (or (> (char-code ch) 255)
                                       (is-white? p)))
@@ -1225,11 +1229,11 @@ by STRING-DESIGNATOR being its first argument."
                        (setf from (board-index rank file)))))
 
                  (maybe-skip (chars)
-                   (when (member (peek) chars :test #'eql)
+                   (when (find (peek) chars :test #'eql)
                      (next)))
 
                  (skip-sep ()
-                   (awhen (maybe-skip '(#\x #\: #\-))
+                   (awhen (maybe-skip "x:-")
                      (when (or (eql it #\x) (eql it #\:))
                        (setf capture t))))
 
@@ -1243,7 +1247,7 @@ by STRING-DESIGNATOR being its first argument."
                  (read-promo ()
                    (when (eql (peek) #\=)
                      (next))
-                   (read-piece))
+                   (read-piece t))
 
                  (read-castle ()
                    (when (eql (peek) #\O)
@@ -1275,7 +1279,7 @@ by STRING-DESIGNATOR being its first argument."
                 (setf capture (logxor it +WHITE+))))
             (read-to)
             (setf promo (read-promo))
-            (loop while (maybe-skip '(#\# #\+ #\! #\?)))
+            (loop while (maybe-skip "#+!?"))
 
             (when (and (not piece) (or from-file from-rank to-file to-rank))
               (setf piece (logior side +PAWN+)))

@@ -85,7 +85,7 @@
                             (cond
                               ((stringp match)
                                (string-equal match (symbol-name name)))
-                              ((regexp-test match (symbol-name name))))
+                              ((regexp-test (symbol-name name) match)))
                             (not (and (not all) allp this-slow)))
                        (and (not match)
                             (not this-slow)))
@@ -393,3 +393,6 @@
 
 (defun break ()
   (error "BREAK has been called"))
+
+(defun symbol< (x &rest args)
+  (apply #'string< (symbol-name x) (mapcar #'symbol-name args)))

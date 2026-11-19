@@ -60,7 +60,7 @@
 (defun receive (receivers)
   (%:%receive receivers))
 
-(define-compiler-macro receivers (receivers)
+(define-compiler-macro receive (receivers)
   `(%:%receive ,receivers))
 
 (defmacro with-lock-held ((mutex) &body body)

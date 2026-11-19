@@ -11,12 +11,6 @@
 (import '(sl::defun-memoize2))
 (export '(make-dialog signal-info focus-editor))
 
-(defun grep (list pred)
-  (when list
-    (if (funcall pred (car list))
-        (cons (car list) (grep (cdr list) pred))
-        (grep (cdr list) pred))))
-
 (defglobal *handlers* (make-hash))
 
 (defparameter *results* nil)
@@ -65,10 +59,27 @@
                         (send-ymacs-reply req-id ,what ret)
                         ret))))))))))
 
+;; XXX: this should be obsoleted by the next handler.. remove.
 (define-handler :read (pak str)
   (let ((*package* (or (and pak (ignore-errors (find-package pak)))
                        *package*)))
-    (read1-from-string str)))
+    (multiple-value-bind (token pos) (read-from-string str)
+      (vector token pos))))
+
+(define-handler :repl-read (code)
+  (block out
+    (let ((expr (handler-case (read-from-string code)
+                  (end-of-file (c)
+                    (return-from out
+                      (vector nil (print-object-to-string c))))
+                  (reader-error (c)
+                    (return-from out
+                      (vector nil
+                              (print-object-to-string c)
+                              (stream-error-line c)
+                              (stream-error-column c)
+                              (stream-error-position c)))))))
+      (vector expr))))
 
 (define-handler :eval (expr)
   (let ((ret (eval expr)))
@@ -77,7 +88,7 @@
 (define-handler :read-eval (pak str)
   (let ((*package* (or (and pak (ignore-errors (find-package pak)))
                        *package*)))
-    (eval (svref (read1-from-string str) 0))))
+    (eval (read-from-string str))))
 
 (defun save-result (val)
   (unless (eq val (car *results*))
@@ -97,15 +108,13 @@
     (t
      (print-object-to-string (car vals)))))
 
-(define-handler :read-eval-print (code)
-  (let ((expr (svref (read1-from-string code) 0)))
-    (multiple-value-call #'ymacs-print (eval `(let ((,(intern "*") (car *results*))
-                                                    (,(intern "**") (cadr *results*))
-                                                    (,(intern "***") (caddr *results*)))
-                                                ,expr)))))
-
 (define-handler :eval-print (expr)
-  (multiple-value-call #'ymacs-print (eval expr)))
+  (multiple-value-call #'ymacs-print
+                       (eval `(progn
+                                (defglobal ,(intern "*") (car *results*))
+                                (defglobal ,(intern "**") (cadr *results*))
+                                (defglobal ,(intern "***") (caddr *results*))
+                                ,expr))))
 
 (define-handler :compile-file (filename)
   (let ((t1 (get-internal-run-time)))
@@ -144,13 +153,13 @@
 (labels ((symbol-completion (query all)
            (setf all (mapcar #'string all))
            (let* ((rx (make-regexp (strcat "^"
-                                           (replace-regexp
+                                           (regexp-replace
+                                            (regexp-quote (regexp-replace query #/\./g "-"))
                                             #/[-_.\/]/g
-                                            (quote-regexp (replace-regexp #/\./g query "-"))
                                             "[^-_./]*[-_./]"))
                                    "i"))
-                  (matching (grep all (lambda (name)
-                                        (regexp-test rx name)))))
+                  (matching (remove-if (lambda (name)
+                                         (not (regexp-test name rx))) all)))
              (sort matching
                    (lambda (a b)
                      (< (lev a query)
@@ -160,7 +169,7 @@
     (let (m)
       (cond
         ;; keyword?
-        ((setf m (regexp-exec #/^:([^:]*)/ query))
+        ((setf m (regexp-exec query #/^:([^:]*)/))
          (let* ((query (elt m 1))
                 (comps (ignore-errors
                         (symbol-completion query
@@ -170,7 +179,7 @@
            (mapcar (lambda (x) (strcat ":" x)) comps)))
 
         ;; fully qualified symbol?
-        ((setf m (regexp-exec #/^([^:]*?)(::?)([^:]*)/ query))
+        ((setf m (regexp-exec query #/^([^:]*?)(::?)([^:]*)/))
          (let* ((pak (ignore-errors
                       (find-package (upcase (elt m 1)))))
                 (sep (elt m 2))
@@ -183,7 +192,7 @@
                                          (%accessible-symbols pak external)))))))
 
         ;; no colon?
-        ((regexp-test #/[^:]/ query)
+        ((regexp-test query #/[^:]/)
          (symbol-completion query (append (mapcar (lambda (pak)
                                                     (string (list pak ":")))
                                                   (list-all-packages))
@@ -209,7 +218,7 @@
   (let* ((*package* (or (ignore-errors (find-package package))
                         *package*))
          (reader (%:lisp-reader expstring nil))
-         (exp (cdr (funcall reader '%:next))))
+         (exp (cdr (funcall reader :toplevel))))
     (print-object-to-string (macroexpand-1 exp))))
 
 (define-handler :macroexpand-all
@@ -217,12 +226,14 @@
   (let* ((*package* (or (ignore-errors (find-package package))
                         *package*))
          (reader (%:lisp-reader expstring nil))
-         (exp (cdr (funcall reader '%:next))))
+         (exp (cdr (funcall reader :toplevel))))
     (print-object-to-string (macroexpand-all exp))))
 
 (defglobal *thread*
   (%:%make-thread
    (lambda ()
      (let ((*package* (find-package :sl-user))
-           (*read-table* *read-table*))
+           (*readtable* *readtable*))
        (loop (%receive *handlers*))))))
+
+(push :YMACS *features*)

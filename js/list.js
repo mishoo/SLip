@@ -53,6 +53,11 @@ export class LispCons {
         });
         return ret;
     }
+    static join(list, sep) {
+        let out = "";
+        LispCons.forEach(list, x => out += x);
+        return out;
+    }
     static last(list) {
         while (list && cdr(list) !== false && listp(list.cdr)) {
             list = list.cdr;

@@ -167,8 +167,8 @@
      `(op-ash ,integer ,count))))
 
 (defun ldb (bytespec integer)
-  (let* ((size (byte-size bytespec))
-         (pos (byte-position bytespec)))
+  (let ((size (byte-size bytespec))
+        (pos (byte-position bytespec)))
     (logand (ash integer (- pos)) (1- (ash 1 size)))))
 
 (define-compiler-macro ldb (&whole form bytespec integer)

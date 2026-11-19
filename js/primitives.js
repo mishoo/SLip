@@ -28,7 +28,7 @@ import {
     LispTextStream,
 } from "./streams.js";
 import { LispPrimitiveError } from "./error.js";
-import { LispMachine, OP } from "./machine.js";
+import { LispMachine, OP, OP_RUN } from "./machine.js";
 import { repeat_string, UNICODE } from "./utils.js";
 import { Values } from "./stack.js";
 
@@ -55,6 +55,7 @@ const S_STRUCTURE           = LispSymbol.get("STRUCTURE");
 const S_VECTOR              = LispSymbol.get("VECTOR");
 const S_PACKAGE             = LispSymbol.get("PACKAGE");
 const S_THREAD              = LispSymbol.get("THREAD");
+const S_NATIVE_FUNCTION     = LispSymbol.get("NATIVE-FUNCTION");
 const S_INPUT_STREAM        = LispSymbol.get("INPUT-STREAM");
 const S_OUTPUT_STREAM       = LispSymbol.get("OUTPUT-STREAM");
 const S_TEXT_INPUT_STREAM   = LispSymbol.get("TEXT-INPUT-STREAM");
@@ -124,6 +125,16 @@ function boxit(stuff) {
 
 var PRIMITIVES_XREF = [];
 
+function PRIM(m) {
+    let func = m.code[m.pc++];
+    let ret = func(m, m.n_args);
+    if (ret instanceof Promise) {
+        m.process.pause();
+    } else if (ret !== undefined) {
+        m.push(ret);
+    }
+}
+
 function defp(name, seff, func) {
     name = name.toUpperCase();
     var sym = BASE_PACK.intern(name);
@@ -133,7 +144,7 @@ function defp(name, seff, func) {
     });
     sym.primitive = func;
     sym.setv(LispSymbol.PROP_SIDE_EFFECTS, seff);
-    sym.function = new LispClosure([ OP.PRIM, sym, -1, OP.RET ], sym);
+    sym.function = new LispClosure([ PRIM, func, OP_RUN[OP.RET] ], sym);
     ALL_PRIMITIVES = new LispCons(sym, ALL_PRIMITIVES);
 
     // add XREF info
@@ -184,7 +195,7 @@ function as_string(thing) {
     if (LispPackage.is(thing)) return thing.name;
     if (LispVector.is(thing)) return thing.map(as_string).join("");
     if (LispCons.is(thing)) return LispCons.toArray(thing).map(as_string).join("");
-    if (Number.isInteger(thing)) return String(thing);
+    if (typeof thing === "number") return String(thing);
     error("STRING: cannot coerce given object to string");
 };
 
@@ -810,19 +821,16 @@ defp("vector-pop", true, function(m, nargs){
 
 defp("vector-splice", true, function(m, nargs){
     checknargs(nargs, 3, 4);
-    var content = nargs == 4 ? m.pop() : false;
-    var len = m.pop();
-    var start = m.pop();
-    var vector = m.pop();
-    checktype(vector, LispVector);
-    checktype(start, LispNumber);
-    checktype(len, LispNumber);
-    var a = [ start, len ];
-    if (content) {
+    let content = nargs === 4 ? m.pop() : false;
+    let len = m.pop_integer();
+    let start = m.pop_integer();
+    let vector = checktype(m.pop(), LispVector);
+    if (content !== false) {
         checktype(content, LispVector);
-        a.push.apply(a, content);
+        return vector.splice(start, len, ...content);
+    } else {
+        return vector.splice(start, len);
     }
-    return vector.splice.apply(vector, a);
 });
 
 defp("vector-subseq", false, function(m, nargs){
@@ -836,6 +844,10 @@ defp("vector-subseq", false, function(m, nargs){
     if (end !== false) checktype(end, LispNumber);
     else end = vector.length;
     return vector.slice(start, end);
+});
+
+defp("vector-concat", false, function(m, nargs){
+    return [].concat(...m.pop_frame(nargs));
 });
 
 defp("svref", false, function(m, nargs){
@@ -1019,20 +1031,22 @@ defp("%seq-cat", true, function(m, nargs){
 
 /* -----[ strings ]----- */
 
-function strcat(m, n) {
-    var ret = "";
-    while (n-- > 0) {
-        var arg = m.pop();
+function strcat(array) {
+    let ret = "";
+    for (let i = 0; i < array.length; ++i) {
+        let arg = array[i];
         switch (typeof arg) {
           case "string":
           case "number":
-            ret = arg + ret;
+            ret += arg;
             break;
           default:
             if (arg === false) continue;
-            if (LispChar.is(arg)) ret = arg.value + ret;
-            else if (LispSymbol.is(arg)) ret = LispSymbol.symname(arg) + ret;
-            else if (LispPackage.is(arg)) ret = arg.name + ret;
+            if (LispChar.is(arg)) ret += arg.value;
+            else if (LispSymbol.is(arg)) ret += LispSymbol.symname(arg);
+            else if (LispPackage.is(arg)) ret += arg.name;
+            else if (LispVector.is(arg)) ret += strcat(arg);
+            else if (LispCons.is(arg)) ret += strcat(LispCons.toArray(arg));
             else error("Unrecognized argument type in STRCAT " + arg);
         }
     }
@@ -1040,7 +1054,7 @@ function strcat(m, n) {
 };
 
 defp("strcat", false, function(m, nargs){
-    return strcat(m, nargs);
+    return strcat(m.pop_frame(nargs));
 });
 
 defp("strjoin", false, function(m, nargs){
@@ -1057,11 +1071,25 @@ defp("strjoin", false, function(m, nargs){
 
 defp("substr", false, function(m, nargs){
     checknargs(nargs, 2, 3);
-    var len = nargs == 3 ? m.pop_number() : false;
+    var len = nargs === 3 ? m.pop() : false;
     var from = m.pop(), str = m.pop();
-    checktype(from, LispNumber);
+    checktype(from, LispInteger);
     checktype(str, LispString);
+    if (len !== false) checktype(len, LispInteger);
     return from < str.length ? len !== false ? str.substr(from, len) : str.substr(from) : false;
+});
+
+defp("substring", false, function(m, nargs){
+    checknargs(nargs, 2, 3);
+    let end = nargs === 3 ? m.pop() : false;
+    let start = m.pop_integer();
+    let str = checktype(m.pop(), LispString);
+    if (end !== false) {
+        checktype(end, LispInteger);
+        return str.substring(start, end);
+    } else {
+        return str.substring(start);
+    }
 });
 
 defp("downcase", false, function(m, nargs){
@@ -1243,28 +1271,26 @@ defp("make-regexp", false, function(m, nargs){
 
 defp("regexp-test", false, function(m, nargs){
     checknargs(nargs, 2);
-    var str = m.pop(), rx = m.pop();
-    checktype(str, LispString);
+    var rx = m.pop(), str = as_string(m.pop());
     checktype(rx, LispRegexp);
     return rx.test(str) || false;
 });
 
 defp("regexp-exec", false, function(m, nargs){
     checknargs(nargs, 2);
-    var str = m.pop(), rx = m.pop();
-    checktype(str, LispString);
+    var rx = m.pop(), str = as_string(m.pop());
     checktype(rx, LispRegexp);
     return rx.exec(str) || false;
 });
 
-defp("replace-regexp", false, function(m, nargs){
+defp("regexp-replace", false, function(m, nargs){
     checknargs(nargs, 3);
-    var replacement = as_string(m.pop()), string = as_string(m.pop()), rx = m.pop();
+    var replacement = as_string(m.pop()), rx = m.pop(), string = as_string(m.pop());
     checktype(rx, LispRegexp);
     return string.replace(rx, replacement);
 });
 
-defp("quote-regexp", false, function(m, nargs){
+defp("regexp-quote", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     var str = as_string(m.pop());
     return str.replace(/([\[\]\(\)\{\}\.\*\+\?\|\\])/g, "\\$1");
@@ -1342,6 +1368,11 @@ defp("hash-table-p", false, function(m, nargs){
 defp("functionp", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     return LispClosure.is(m.pop());
+});
+
+defp("native-function-p", false, function(m, nargs){
+    checknargs(nargs, 1, 1);
+    return LispNativeFunction.is(m.pop());
 });
 
 defp("vectorp", false, function(m, nargs){
@@ -1437,6 +1468,7 @@ defp("%type-of", false, function(m, nargs){
     if (LispOutputStream.is(x)) return S_OUTPUT_STREAM;
     if (LispPackage.is(x)) return S_PACKAGE;
     if (LispProcess.is(x)) return S_THREAD;
+    if (LispNativeFunction.is(x)) return S_NATIVE_FUNCTION;
     return LispSymbol.get("T");
 });
 
@@ -1496,8 +1528,7 @@ defp("%pad-string", false, function(m, nargs){
     var left = nargs >= 4 ? m.pop() : false;
     var chr = nargs >= 3 ? as_string(m.pop()) : " ";
     var width = m.pop();
-    var str = m.pop();
-    checktype(str, LispString);
+    var str = as_string(m.pop());
     checktype(width, LispNumber);
     checktype(inc, LispNumber);
     checktype(min, LispNumber);
@@ -2540,6 +2571,17 @@ defp("%catch-all-errors", true, function(m, nargs){
 
 /* -----[ DOM ]----- */
 
+defp("%html-escape", false, function(m, nargs){
+    checknargs(nargs, 1, 1);
+    let str = as_string(m.pop());
+    return str.replace(/&/g, "&amp;")
+        .replace(/\x22/g, "&quot;")
+        .replace(/\x27/g, "&#x27;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\u00A0/g, "&#xa0;");
+});
+
 defp("dom.get-element-by-id", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     var id = as_string(m.pop());
@@ -2762,20 +2804,24 @@ defp("%js-eval", true, function(m, nargs){
     checknargs(nargs, 1, 1);
     var code = m.pop();
     checktype(code, LispString);
-    var func = new Function("$machine", "LispSymbol", "LispPackage", "LispCons", "LispHash", "LispProcess",
-                            "Values",
-                            "return(" + code + ")");
-    return func(m, LispSymbol, LispPackage, LispCons, LispHash, LispProcess, Values);
+    return new Function("return(" + code + ")")();
 });
 
 defp("%js-apply", true, function(m, nargs){
-    checknargs(nargs, 3, 3);
-    var args = m.pop(), instance = m.pop(), func = m.pop();
+    checknargs(nargs, 2, 2);
+    var args = m.pop(), func = m.pop();
     if (LispList.is(args))
         args = LispCons.toArray(args);
     checktype(func, LispNativeFunction);
     checktype(args, LispVector);
-    return boxit(func.apply(instance || m, args));
+    return boxit(func.apply(m, args));
+});
+
+defp("%js-fwd", true, function(m, nargs){
+    checknargs(nargs, 1, 1);
+    var func = m.pop();
+    checktype(func, LispNativeFunction);
+    return boxit(func.apply(m, m.env.car));
 });
 
 defp("%js-closure", false, function(m, nargs){
@@ -2988,9 +3034,17 @@ defp("%stream-next", true, function(m, nargs){
     });
 });
 
+defp("%stream-unread", true, function(m, nargs){
+    checknargs(nargs, 2, 2);
+    let value = m.pop();
+    let stream = checktype(m.pop(), LispInputStream);
+    stream.unread = value;
+    return false;
+});
+
 defp("%stream-put", true, function(m, nargs){
     checknargs(nargs, 1);
-    var text = strcat(m, nargs - 1);
+    var text = strcat(m.pop_frame(nargs - 1));
     var stream = m.pop();
     checktype(stream, LispTextOutputStream);
     return stream.put(text);

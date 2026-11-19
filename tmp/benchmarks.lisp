@@ -22,10 +22,22 @@
   `(%test (lambda () ,form) ,times))
 
 (defun fib (n)
-  (if (< n 2)
+  (if (<= n 2)
       n
       (+ (fib (- n 1))
          (fib (- n 2)))))
+
+(defun fib-opt (&optional (n 32))
+  (if (<= n 2)
+      n
+      (+ (fib-opt (- n 1))
+         (fib-opt (- n 2)))))
+
+(defun fib-key (&key n)
+  (if (<= n 2)
+      n
+      (+ (fib-key :n (- n 1))
+         (fib-key :n (- n 2)))))
 
 (defun test-timers ()
   (let ((finished nil)
@@ -84,3 +96,14 @@
       sum
       (return-from sum-lret
         (sum-lret (1- n) (+ sum n)))))
+
+(defun reader (&optional
+               (filename "lisp/compiler.lisp")
+               (*package* (find-package "%")))
+  (let* ((reader (%:lisp-reader (sl-stream:open-url filename) '%:EOF)))
+    (loop for (line . tok) = (funcall reader :toplevel)
+          until (eq tok '%:EOF)
+          count tok)))
+
+(defun relative-improvement (ref val)
+  (- 100 (/ (* 100 val) ref)))

@@ -1,58 +1,39 @@
 (defpackage :dom
-  (:use :sl :ffi)
-  (:shadow #:class-name)
-  (:export #:document #:document-element
-           #:create-document-fragment
-           #:element #:elementp #:node #:nodep
-           #:from-html #:append-to #:prepend-to #:remove-element #:insert-before #:insert-after
-           #:remove-after
-           #:replace-children #:replace-with
-           #:has-animations
-           #:first-child #:first-element-child #:last-child #:last-element-child
-           #:next-sibling #:next-element-sibling
-           #:previous-sibling #:previous-element-sibling
-           #:parent-element #:closest
-           #:inner-html #:inner-text #:checked #:value
-           #:create-element
-           #:add-class #:remove-class #:toggle-class #:has-class #:class-name
-           #:dataset
-           #:query #:query-all #:do-query #:matches
-           #:on-event #:off-event #:with-events #:done-events
-           #:prevent-default #:stop-propagation #:stop-immediate-propagation
-           #:shift-key #:ctrl-key #:alt-key #:meta-key
-           #:scroll-into-view
-           #:bounding-client-rect
-           #:trigger-reflow
-           #:clipboard-write-text
-           #:offset-width #:offset-height #:offset-left #:offset-top #:offset-parent
-           #:client-width #:client-height #:client-left #:client-top
-           #:scroll-left #:scroll-top #:scroll-width #:scroll-height
-           #:focus
-           #:key #:client-x #:client-y
-           #:trigger
-           #:make-dialog
-           #:close-dialog
-           #:load-css
-           #:style))
+  (:use #:sl #:sl-ffi)
+  (:shadow #:class-name))
 
 (in-package :dom)
+
+(export '(document document-element create-document-fragment element elementp
+          node nodep from-html append-to prepend-to remove-element insert-before
+          insert-after remove-after replace-children replace-with has-animations
+          first-child first-element-child last-child last-element-child next-sibling
+          next-element-sibling previous-sibling previous-element-sibling parent-element
+          closest inner-html inner-text checked value create-element add-class
+          remove-class toggle-class has-class class-name dataset query query-all
+          do-query matches on-event off-event with-events done-events prevent-default
+          stop-propagation stop-immediate-propagation shift-key ctrl-key alt-key
+          meta-key scroll-into-view bounding-client-rect trigger-reflow
+          clipboard-write-text offset-width offset-height offset-left offset-top
+          offset-parent client-width client-height client-left client-top scroll-left
+          scroll-top scroll-width scroll-height focus key client-x client-y trigger
+          make-dialog close-dialog load-css style esc width height))
 
 (defconstant document ((lambda-js () "return document")))
 (defconstant document-element ((lambda-js () "return document.documentElement")))
 
-(defmacro define-simple-getter (name prop)
+(defmacro define-simple-getter (name &optional (prop (%:%js-camelcase-name name)))
   `(defun-js ,name (element)
      ,(format nil "return element.~A" prop)))
 
-(defmacro define-simple-accessor (name prop)
-  `(let ((accessor (lambda-js (element value) ,(format nil "
-  if (arguments.length === 1) return element.~A;
-  return element.~A = value;
-" prop prop))))
-     (defun ,name (element)
-       (funcall accessor element))
-     (defun (setf ,name) (value element)
-       (funcall accessor element value))))
+(defmacro define-simple-setter (name &optional (prop (%:%js-camelcase-name name)))
+  `(defun-js (setf ,name) (value element)
+     ,(format nil "return element.~A = value" prop)))
+
+(defmacro define-simple-accessor (name &optional (prop (%:%js-camelcase-name name)))
+  `(progn
+     (define-simple-getter ,name ,prop)
+     (define-simple-setter ,name ,prop)))
 
 (defun-js elementp (thing) "return thing instanceof Element")
 
@@ -93,27 +74,30 @@
   }
 ")
 
-(defun-js insert-before (anchor sibling)
-  "return anchor.before(sibling)")
+(defun-js insert-before (anchor new-node)
+  "return anchor.before(new_node)")
 
-(defun-js insert-after (anchor sibling)
-  "return anchor.after(sibling)")
+(defun-js insert-after (anchor new-node)
+  "return anchor.after(new_node)")
 
 (defun-js replace-with (element replacement)
   "return element.replaceWith(replacement)")
 
 (defun-js replace-children (element &rest replacement)
-  "return element.replaceChildren(...LispCons.toArray(replacement))")
+  "return element.replaceChildren(...this.LispCons.toArray(replacement))")
 
-(define-simple-getter first-child "firstChild")
-(define-simple-getter first-element-child "firstElementChild")
-(define-simple-getter last-child "lastChild")
-(define-simple-getter last-element-child "lastElementChild")
-(define-simple-getter next-sibling "nextSibling")
-(define-simple-getter next-element-sibling "nextElementSibling")
-(define-simple-getter previous-sibling "previousSibling")
-(define-simple-getter previous-element-sibling "previousElementSibling")
-(define-simple-getter parent-element "parentElement")
+(defun-js create-document-fragment ()
+  "return document.createDocumentFragment()")
+
+(define-simple-getter first-child)
+(define-simple-getter first-element-child)
+(define-simple-getter last-child)
+(define-simple-getter last-element-child)
+(define-simple-getter next-sibling)
+(define-simple-getter next-element-sibling)
+(define-simple-getter previous-sibling)
+(define-simple-getter previous-element-sibling)
+(define-simple-getter parent-element)
 
 (defun-js closest (element selector)
   "return element.closest(selector)")
@@ -122,7 +106,7 @@
   "return (container || document).querySelector(selector)")
 
 (defun-js query-all (container selector)
-  "return LispCons.fromArray((container || document).querySelectorAll(selector))")
+  "return this.LispCons.fromArray((container || document).querySelectorAll(selector))")
 
 (defmacro do-query ((element container selector) &body body)
   `(dolist (,element (query-all ,container ,selector))
@@ -151,7 +135,7 @@
   }
 ")
 
-(define-simple-accessor class-name "className")
+(define-simple-accessor class-name)
 
 (defun-js has-animations (element)
   "return element.getAnimations({ subtree: true }).length > 0")
@@ -199,25 +183,27 @@
            `(%dataset-set ,value ,element ,(string key)))))))
   form)
 
-(define-simple-accessor checked "checked")
-(define-simple-accessor value "value")
+(define-simple-accessor checked)
+(define-simple-accessor value)
 (define-simple-accessor inner-html "innerHTML")
-(define-simple-accessor inner-text "innerText")
+(define-simple-accessor inner-text)
 (define-simple-accessor outer-html "outerHTML")
 (define-simple-getter trigger-reflow "offsetWidth")
-(define-simple-getter offset-width "offsetWidth")
-(define-simple-getter offset-height "offsetHeight")
-(define-simple-getter offset-left "offsetLeft")
-(define-simple-getter offset-top "offsetTop")
-(define-simple-getter offset-parent "offsetParent")
-(define-simple-getter client-width "clientWidth")
-(define-simple-getter client-height "clientHeight")
-(define-simple-getter client-left "clientLeft")
-(define-simple-getter client-top "clientTop")
-(define-simple-accessor scroll-left "scrollLeft")
-(define-simple-accessor scroll-top "scrollTop")
-(define-simple-getter scroll-width "scrollWidth")
-(define-simple-getter scroll-height "scrollHeight")
+(define-simple-getter offset-width)
+(define-simple-accessor width)
+(define-simple-getter offset-height)
+(define-simple-accessor height)
+(define-simple-getter offset-left)
+(define-simple-getter offset-top)
+(define-simple-getter offset-parent)
+(define-simple-getter client-width)
+(define-simple-getter client-height)
+(define-simple-getter client-left)
+(define-simple-getter client-top)
+(define-simple-accessor scroll-left)
+(define-simple-accessor scroll-top)
+(define-simple-getter scroll-width)
+(define-simple-getter scroll-height)
 
 (defun-js bounding-client-rect (el &optional relative-to) "
   let box = el.getBoundingClientRect();
@@ -236,7 +222,7 @@
     box.top -= rel.top;
     box.bottom -= rel.top;
   }
-  return new Values([ box.left, box.top, box.width, box.height, box.right, box.bottom ]);
+  return new this.Values([ box.left, box.top, box.width, box.height, box.right, box.bottom ]);
 ")
 
 (defun-js %style-get (element prop) "
@@ -292,13 +278,15 @@
                             (signal event-name)) "
   let handler = ev => {
     let target = ev.target;
-    let send_signal = () =>
-      LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
-    if (!selector)
-      return send_signal();
+    if (!selector) {
+      this.LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
+      return;
+    }
     while (target instanceof Element) {
-      if (target.matches(selector))
-        return send_signal();
+      if (target.matches(selector)) {
+        this.LispProcess.sendmsg(process || this.process, signal, [ target, ev ]);
+        return;
+      }
       target = target.parentElement;
     }
   };
@@ -329,10 +317,10 @@
 (defun-js prevent-default (event) "return event.preventDefault()")
 (defun-js stop-propagation (event) "return event.stopPropagation()")
 (defun-js stop-immediate-propagation (event) "return event.stopImmediatePropagation()")
-(define-simple-getter shift-key "shiftKey")
-(define-simple-getter alt-key "altKey")
-(define-simple-getter ctrl-key "ctrlKey")
-(define-simple-getter meta-key "metaKey")
+(define-simple-getter shift-key)
+(define-simple-getter alt-key)
+(define-simple-getter ctrl-key)
+(define-simple-getter meta-key)
 
 (defun-js clipboard-write-text (text) "
   try {
@@ -344,8 +332,8 @@
   }
 ")
 
-(define-simple-getter client-x "clientX")
-(define-simple-getter client-y "clientY")
+(define-simple-getter client-x)
+(define-simple-getter client-y)
 
 (defun-js key (event) "return event.key === ' ' ? 'Space' : event.key")
 
@@ -367,7 +355,7 @@
   link.href = url + '?kc=' + Date.now();
 ")
 
-;;; this is for ide/Ymacs
+#+YMACS  ;;; this is for ide/Ymacs
 (defun-js make-dialog (width height &key content class-name) "
   let dlg = YMACS.makeDialog({
     width, height, content,
@@ -381,5 +369,17 @@
   return el;
 ")
 
+#+YMACS
 (defun-js close-dialog (dlg)
   "dlg._ymacs_object.close()")
+
+(defun esc (str)
+  (when str
+    (%:%html-escape str)))
+
+(define-compiler-macro esc (&whole form str)
+  (cond
+    ((%:safe-atom-p str)
+     `(when ,str
+        (%:%html-escape ,str)))
+    (t form)))

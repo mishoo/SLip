@@ -7,8 +7,9 @@
 (load "lib/datetime.lisp")
 
 (defpackage :pgn-viewer
-  (:use :sl)
-  (:local-nicknames (:q :queen)))
+  (:use #:sl)
+  (:local-nicknames (#:q #:queen))
+  (:import-from #:dom #:esc))
 
 (in-package :pgn-viewer)
 
@@ -23,7 +24,7 @@
                   (q:parse-pgn pgn :ext-moves t))))
 
 (defmethod display-game ((pgn cons))
-  (%display-game pgn))
+  (time (%display-game pgn)))
 
 (defun %display-game (pgn)
   (let* ((dlg (dom:make-dialog 850 550
@@ -61,13 +62,13 @@
                                 (q:move-captured-index move)))
                      (piece (piece-element from)))
                 (when (q:move-promote? move)
-                  (let* ((*unicode* nil)
+                  (let* ((q:*unicode* nil)
                          (promo-piece (q:move-promoted-piece move))
                          (promo-char (q:piece-char promo-piece))
                          (el (dom:from-html
-                              (format nil "<div class='piece fade-out' ~
-                                                  data-index='~D' data-piece='~C'></div>"
-                                      to promo-char))))
+                              #x❰<div class="piece fade-out" \
+                                      data-index='❰to❱' \
+                                      data-piece='❰promo-char❱'></div>❱)))
                     (dom:append-to el-pieces el)
                     (dom:trigger-reflow el)
                     (dom:remove-class el "fade-out")
@@ -109,7 +110,6 @@
 
          (on-animation-end (target event)
            (unless (dom:has-animations el-pieces)
-             ;; (format t "RESET: ~A~%" current-fen)
              (let ((g (q:make-game)))
                (q:reset-from-fen g current-fen)
                (setf (dom:inner-html el-pieces)
@@ -128,12 +128,12 @@
                                "target")))
 
          (highlight-fields (indexes classes)
-           (dolist (idx indexes)
-             (dom:append-to
-              el-pieces
-              (dom:from-html
-               (format nil "<div class='piece highlight ~A' data-index='~D'></div>"
-                       classes idx)))))
+           (dom:append-to
+            el-pieces
+            (dom:from-html
+             (loop for idx in indexes strcat
+                   #x❰<div class="piece highlight ❰classes❱"
+                           data-index='❰idx❱'></div>❱))))
 
          (highlight-check (g)
            (when (q:attacked? g)
@@ -287,7 +287,7 @@
               (when (dom:meta-key event)
                 (ymacs:focus-editor)))
              (t
-              (let ((btn (dom:query dlg (format nil "button[data-key~~=\"~A\"]" (dom:key event)))))
+              (let ((btn (dom:query dlg #❰button[data-key~="❰(dom:key event)❱"]❱)))
                 (when btn
                   (on-action btn event)
                   t)))))
@@ -337,32 +337,29 @@
                (variant
                 ;; if we're inside an alternate variant, bulldoze
                 ;; the rest of it.
-                (dom:remove-after (dom:closest curr "span"))
+                (dom:remove-after (dom:closest curr "label"))
                 (dom:remove-after (dom:closest curr "._move"))
                 (cond
                   ((q:move-white? move)
-                   (let* ((html (with-output-to-string (out)
-                                  (write-string "<div class='move _move'>" out)
-                                  (move-html out move san fen-before current-fen)
-                                  (write-string "</div>" out)))
+                   (let* ((html #x❰<div class='move _move'>\
+                                     ❰(move-html move san fen-before current-fen)❱\
+                                   </div>❱)
                           (el (dom:from-html html)))
                      (dom:insert-after (dom:closest curr "._move") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))
                   (t
-                   (let* ((html (with-output-to-string (out)
-                                  (move-html out move san fen-before current-fen)))
+                   (let* ((html (move-html move san fen-before current-fen))
                           (el (dom:from-html html)))
-                     (dom:insert-after (dom:closest curr "span") el)
+                     (dom:insert-after (dom:closest curr "label") el)
                      (setf (dom:checked (dom:query el "input[name='move']")) t)))))
                (t
-                (let* ((html (with-output-to-string (out)
-                               (write-string "<div class='variant _variant'>" out)
-                               (write-string "<div class='move _move'>" out)
-                               (unless (q:move-white? move)
-                                 (write-string "<span class='white'>..</span>" out))
-                               (move-html out move san fen-before current-fen)
-                               (write-string "</div>" out)
-                               (write-string "</div>" out)))
+                (let* ((html #x❰<div class='variant _variant'>\
+                                  <div class='move _move'>\
+                                    ❰(unless (q:move-white? move)
+                                       #x❰<label class='white'>..</label>❱)❱\
+                                    ❰(move-html move san fen-before current-fen)❱\
+                                  </div>\
+                                </div>❱)
                        (el (dom:from-html html)))
                   (if curr
                       (dom:insert-after (dom:closest curr "._move") el)
@@ -373,12 +370,12 @@
            (let* ((index (parse-integer (dom:dataset piece :index)))
                   (g (q:reset-from-fen (q:make-game) current-fen))
                   (all-moves (q:game-compute-moves g))
-                  (moves (remove index all-moves :test-not #'eql :key #'q:move-from))
+                  (moves (or (remove index all-moves :test-not #'eql :key #'q:move-from)
+                             (return-from on-piece-mousedown nil)))
                   (reversed (dom:has-class el-board "reverse"))
                   (start-x (dom:client-x event))
                   (start-y (dom:client-y event))
                   (target-field nil))
-             (unless moves (return-from on-piece-mousedown nil))
              (dom:prevent-default event)
              (dom:stop-immediate-propagation event)
              (dom:add-class piece "dragging")
@@ -448,14 +445,25 @@
                            until (eq 'drag-done (sl-thread:receive drag-receivers)))))))))
 
          (select-promotion (dragged-piece moves)
-           (let* ((*unicode* nil)
-                  (html (format nil "<div class='promotions ~:[black~;white~]'>~{~
-                                       <div class='piece' data-move='~D' data-piece='~C'></div>~
-                                     ~}</div>"
-                                (q:move-white? (car moves))
-                                (loop for move in moves
-                                      collect move
-                                      collect (q:piece-char (q:move-promoted-piece move)))))
+           (let* ((q:*unicode* nil)
+
+                  ;; XXX: which one looks more readable, this:
+                  (html #x❰<div class='promotions ❰(if (q:move-white? (car moves)) "white" "black")❱'>\
+                             ❰(loop for move in moves strcat
+                                    #x❰<div class='piece' data-move='❰move❱' \
+                                            data-piece='❰move | q:move-promoted-piece | q:piece-char❱'>\
+                                       </div>❱)❱\
+                           </div>❱)
+
+                  ;; XXX: or this: ?
+                  ;; (html2 (format nil "<div class='promotions ~:[black~;white~]'>~{~
+                  ;;                       <div class='piece' data-move='~D' data-piece='~C'></div>~
+                  ;;                     ~}</div>"
+                  ;;                (q:move-white? (car moves))
+                  ;;                (loop for move in moves
+                  ;;                      collect move
+                  ;;                      collect (q:piece-char (q:move-promoted-piece move)))))
+
                   (cont (dom:from-html html)))
              (dom:append-to el-board cont)
              (dom:with-events (dlg
@@ -505,30 +513,30 @@
       (labels
           ((main ()
              (%:%catch-all-errors)
-             (dom:with-events
-               (dlg
-                ("close" :signal :close)
-                ("click" :selector "[data-action]" :signal :action)
-                ("mousedown" :selector "._pieces > [data-piece]" :signal :piece-mousedown)
-                ("input" :selector "input[name='move']" :signal :move)
-                ("keydown" :signal :keydown)
-                ("transitionend" :signal :animation-end))
-               (catch 'exit-thread
-                 (loop with receivers = (make-hash
-                                         :close            #'on-close
-                                         :action           #'on-action
-                                         :move             #'on-move-click
-                                         :animation-end    #'on-animation-end
-                                         :keydown          #'on-keydown
-                                         :piece-mousedown  #'on-piece-mousedown)
-                       do (handler-case
-                              (sl-thread:without-interrupts
-                                (sl-thread:receive receivers))
-                            (error (err)
-                              (format *error-output* "!ERROR: ~A~%" err)))))
-               (format *error-output*
-                       "Thread exit ~A~%"
-                       (sl-thread:current-thread)))))
+             (sl-thread:without-interrupts
+               (dom:with-events
+                 (dlg
+                  ("close" :signal :close)
+                  ("click" :selector "[data-action]" :signal :action)
+                  ("mousedown" :selector "._pieces > [data-piece]" :signal :piece-mousedown)
+                  ("input" :selector "input[name='move']" :signal :move)
+                  ("keydown" :signal :keydown)
+                  ("transitionend" :signal :animation-end))
+                 (catch 'exit-thread
+                   (loop with receivers = (make-hash
+                                           :close            #'on-close
+                                           :action           #'on-action
+                                           :move             #'on-move-click
+                                           :animation-end    #'on-animation-end
+                                           :keydown          #'on-keydown
+                                           :piece-mousedown  #'on-piece-mousedown)
+                         do (handler-case
+                                (sl-thread:receive receivers)
+                              (error (err)
+                                (format *error-output* "!ERROR: ~A~%" err)))))
+                 (format *error-output*
+                         "Thread exit ~A~%"
+                         (sl-thread:current-thread))))))
 
         (setf thread (sl-thread:make-thread #'main))))))
 
@@ -541,10 +549,10 @@
         default)))
 
 (defun piece-selector (index)
-  (format nil ".piece[data-index='~D']:not(.fade-out, ._morph)" index))
+  #❰.piece[data-index="❰index❱"]:not(.fade-out, ._morph)❱)
 
 (defun morph-to-fen (el-pieces fen)
-  (let* ((*unicode* nil)
+  (let* ((q:*unicode* nil)
          (g (q:make-game))
          (board (q:game-board g)))
     (q:reset-from-fen g fen)
@@ -572,8 +580,7 @@
          (let* ((pchar (q:piece-char piece))
                 (el (sort (dom:query-all
                            el-pieces
-                           (format nil ".piece[data-piece='~C']:not(.fade-out, ._morph)"
-                                   pchar))
+                           #❰.piece[data-piece="❰pchar❱"]:not(.fade-out, ._morph)❱)
                           #'<
                           :key (distance-to row col))))
            ;; 2.1. maybe the piece we want is somewhere..
@@ -595,9 +602,10 @@
               (dom:add-class el "_morph"))
              (t
               ;; 2.2. not found, we need to invent it.
-              (setf el (dom:from-html (format nil "<div class='piece _morph fade-out' ~
-                                                        data-index='~D' data-piece='~C'></div>"
-                                              index pchar)))
+              (setf el (dom:from-html
+                        #x❰<div class="piece _morph fade-out" \
+                                data-index="❰index❱" \
+                                data-piece="❰pchar❱"></div>❱))
               (dom:append-to el-pieces el)
               (dom:trigger-reflow el)
               (dom:remove-class el "fade-out")))))))
@@ -612,49 +620,57 @@
 
 (defun make-layout (pgn)
   (let* ((game (getf pgn :game))
-         (title (format nil "<div><b>~A</b> [~A~A] - <b>~A</b> [~A~A] (~A)</div>"
-                        (get-header pgn "White" "White")
-                        (get-header pgn "WhiteElo" "?")
-                        (get-header pgn "WhiteRatingDiff" "")
-                        (get-header pgn "Black" "Black")
-                        (get-header pgn "BlackElo" "?")
-                        (get-header pgn "BlackRatingDiff" "")
-                        (get-header pgn "Result" "*")))
-         (html (format nil "
-<div class='layout'>
-  <div class='cont-board'>
-    <div class='board _board'>
-      <div class='_pieces'></div>
-    </div>
-  </div>
-  <div class='cont-ctrl'>
-    <button data-action='reverse' data-key='ArrowUp' title='Reverse board'>↑↓</button>
-    <div style='padding-left: 20px'></div>
-    <button data-action='start' data-key='Home' title='Start position'>⏮</button>
-    <button data-action='prev' data-key='ArrowLeft' title='Previous move'>❮</button>
-    <button data-action='play' data-key='Space' title='Play' data-toggle='⏸'>▶</button>
-    <button data-action='next' data-key='ArrowRight' title='Next move'>❯</button>
-    <button data-action='end' data-key='End' title='Last position'>⏭</button>
-    <div style='padding-left: 20px'></div>
-    <button data-action='fen' data-key='F f C c' title='Copy FEN to clipboard'>F</button>
-  </div>
-  <div class='cont-list _cont-list'><div class='event-info _info'></div><form>~A</form></div>
-  <div class='cont-title _drag-dialog'>~A</div>
-</div>
-"
-                       (moves-html pgn)
-                       title))
+         (title (format nil #x❰<div><b>~A</b> [~A~A] - <b>~A</b> [~A~A] (~A)</div>❱
+                        (esc (get-header pgn "White" "White"))
+                        (esc (get-header pgn "WhiteElo" "?"))
+                        (esc (get-header pgn "WhiteRatingDiff" ""))
+                        (esc (get-header pgn "Black" "Black"))
+                        (esc (get-header pgn "BlackElo" "?"))
+                        (esc (get-header pgn "BlackRatingDiff" ""))
+                        (esc (get-header pgn "Result" "*"))))
+         (html #x❰
+           <div class='layout'>
+             <div class='cont-board'>
+               <div class='board _board'>
+                 ❰#.(loop for i across "abcdefgh" strcat
+                          #x❰<div class="notation file file-❰i❱"></div>❱)❱
+                 ❰#.(loop for i across "12345678" strcat
+                          #x❰<div class="notation rank rank-❰i❱"></div>❱)❱
+                 <div class='_pieces'></div>
+               </div>
+             </div>
+             <div class='cont-ctrl'>
+               <button data-action='reverse' data-key='ArrowUp' title='Reverse board'>↑↓</button>
+               <div style='padding-left: 20px'></div>
+               <button data-action='start' data-key='Home' title='Start position'>⏮</button>
+               <button data-action='prev' data-key='ArrowLeft' title='Previous move'>❮</button>
+               <button data-action='play' data-key='Space' title='Play' data-toggle='⏸'>▶</button>
+               <button data-action='next' data-key='ArrowRight' title='Next move'>❯</button>
+               <button data-action='end' data-key='End' title='Last position'>⏭</button>
+               <div style='padding-left: 20px'></div>
+               <button data-action='fen' data-key='F f C c' title='Copy FEN to clipboard'>F</button>
+             </div>
+             <div class='cont-list _cont-list'>
+               <div class='event-info _info'></div>
+               <form>❰pgn | moves-html❱</form>
+             </div>
+             <div class='cont-title _drag-dialog'>❰title❱</div>
+           </div>❱)
          (node (dom:from-html html))
          (info (dom:query node "._info")))
     (labels ((add-info (name &key (label name) (trans nil))
                (let ((value (get-header pgn name)))
                  (when value
-                   (when (regexp-test #/^https?:\/\// value)
-                     (setf value (format nil "<a target='_blank' href='~A'>~A</a>"
-                                         value value)))
-                   (when trans (setf value (funcall trans value)))
-                   (let ((el (dom:from-html (format nil "<span class='name'>~A</span><span class='value'>~A</span>"
-                                                    label value))))
+                   (when (regexp-test value #/^https?:\/\//)
+                     (setf value
+                           #x❰<a target='_blank' href='❰value | esc❱'>\
+                                ❰value | esc❱\
+                              </a>❱))
+                   (when trans
+                     (setf value (funcall trans value)))
+                   (let ((el (dom:from-html
+                              #x❰<span class='name'>❰label❱</span>\
+                                 <span class='value'>❰value❱</span>❱)))
                      (dom:append-to info el))))))
       (add-info "Event")
       (add-info "Site")
@@ -688,81 +704,75 @@
 
 (defun pieces-html (board)
   (with-output-to-string (output)
-    (let ((*unicode* nil))
+    (let ((q:*unicode* nil))
       (q:board-foreach
        board
        (lambda (piece row col index)
          (declare (ignore row col))
-         (format output "<div class='piece' ~
-                              data-index='~D' ~
-                              data-piece='~C'></div>"
-                 index
-                 (q:piece-char piece)))))))
+         (write-string #x❰<div class='piece' data-index='❰index❱' \
+                               data-piece='❰piece | q:piece-char❱'></div>❱
+                       output))))))
 
-(defun move-html (output move san fen-before fen-after)
-  (format output
-          "<span class='~A'>~
-             <label>~
-               <input name='move' type='radio' data-fen-before='~A' data-fen-after='~A' data-move='~A' />~
-               ~A~
-             </label>~
-           </span>"
-          (if (q:move-white? move) "white" "black")
-          fen-before fen-after move
-          (replace-regexp #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g san "<span>$&</span>")))
+(defun move-html (move san fen-before fen-after)
+  #x❰<label class='❰(if (q:move-white? move) "white" "black")❱'>\
+       <input name='move' type='radio' \
+              data-fen-before='❰fen-before❱' \
+              data-fen-after='❰fen-after❱' \
+              data-move='❰move❱' />\
+       ❰(regexp-replace san #/[♟♞♚♝♜♛♙♘♔♗♖♕]/g
+                        #x❰<span class='piece' data-piece='$&'></span>❱)❱\
+     </label>❱)
 
-(defun %moves-html (moves out &key (index 0))
-  (let ((last-move nil)
-        (has-wrapper nil))
-    (labels
-        ((index (index)
-           (format out "<span class='index'>~D.</span>" index))
-         (wrap ()
-           (unwrap)
-           (setf has-wrapper t)
-           (format out "<div class='move _move'>"))
-         (unwrap ()
-           (when has-wrapper
-             (write-string "</div>" out)
-             (setf has-wrapper nil))))
-      (dolist (m moves)
-        (cond
-          ((eq :move (car m))
-           (let ((san (getf m :san))
-                 (fen-before (getf m :fen-before))
-                 (fen-after (getf m :fen-after))
-                 (move (getf m :move)))
-             (setf last-move move)
-             (cond
-               ((q:move-white? move)
-                (wrap)
-                (index (incf index))
-                (move-html out move san fen-before fen-after))
-               (t
-                (unless has-wrapper
+(defun %moves-html (moves &key (index 0))
+  (with-output-to-string (out)
+    (let ((last-move nil)
+          (has-wrapper nil))
+      (labels
+          ((index (index)
+             (write-string #x❰<span class='index'>❰index❱.</span>❱ out))
+           (wrap ()
+             (unwrap)
+             (setf has-wrapper t)
+             (write-string #x❰<div class='move _move'>❱ out))
+           (unwrap ()
+             (when has-wrapper
+               (write-string #x❰</div>❱ out)
+               (setf has-wrapper nil))))
+        (dolist (m moves)
+          (cond
+            ((eq :move (car m))
+             (let ((san (getf m :san))
+                   (fen-before (getf m :fen-before))
+                   (fen-after (getf m :fen-after))
+                   (move (getf m :move)))
+               (setf last-move move)
+               (cond
+                 ((q:move-white? move)
                   (wrap)
-                  (index index)
-                  (write-string "<span class='white'>..</span>" out))
-                (move-html out move san fen-before fen-after)
-                (unwrap)))))
-          ((eq :variant (car m))
-           (unwrap)
-           (write-string "<div class='variant _variant'>" out)
-           (%moves-html (cdr m) out
-                        :index (if (q:move-white? last-move) (1- index) index))
-           (write-string "</div>" out))))
-      (unwrap))))
+                  (index (incf index))
+                  (write-string (move-html move san fen-before fen-after) out))
+                 (t
+                  (unless has-wrapper
+                    (wrap)
+                    (index index)
+                    (write-string #x❰<label class='white'>..</label>❱ out))
+                  (write-string (move-html move san fen-before fen-after) out)
+                  (unwrap)))))
+            ((eq :variant (car m))
+             (unwrap)
+             (write-string #x❰<div class='variant _variant'>\
+                                ❰(%moves-html (cdr m)
+                                              :index (if (q:move-white? last-move)
+                                                         (1- index)
+                                                         index))❱\
+                              </div>❱
+                           out))))
+        (unwrap)))))
 
 (defun moves-html (pgn)
-  (with-output-to-string (output)
-    (write-string "<div class='moves-list _moves-list'>" output)
-    (%moves-html (getf pgn :moves) output)
-    (write-string "</div>" output)))
-
-(defun log-noint ()
-  (let ((noint (%:%no-interrupts t)))
-    (format t "NOINT: ~A~%" noint)
-    (%:%no-interrupts noint)))
+  #x❰<div class='moves-list _moves-list'>\
+       ❰(%moves-html (getf pgn :moves))❱\
+     </div>❱)
 
 (defun test ()
   (display-game (sl-stream:open-url "examples/test.pgn")))
@@ -780,6 +790,16 @@
     (loop for line = (read-line in nil)
           while line do (format t "~A~%" line))))
 
+(defun lichess-load-many (&key (user "vlbz") (max 20))
+  (let ((in
+         (sl-stream:open-url (format nil "https://lichess.org/api/games/user/~A?max=~D&moves=0" user max)
+                             :headers '(:accept "application/x-ndjson"))))
+    (loop for line = (read-line in nil)
+          while line
+          for data = (%:json-parse line)
+          for id = (gethash "id" data)
+          do (lichess-game id))))
+
 (defun lichess-list-user-games (&key (user "vlbz") (count 20))
   (let* ((cont (dom:from-html "<div class='game-list'></div>"))
          (dlg (dom:make-dialog 500 600 :content cont)))
@@ -796,4 +816,4 @@
                            (* (- 7 row) 100))))))
 
 (defun test-promo ()
-  (display-game "1. e4 Nf6 2. e5 d5 3. exd6 Ne4 4. dxc7 Nxf2"))
+  (display-game "1. e4 Nf6 2. e5 d5 3. exd6 Ne4 4. dxc7 Nxf2 5. c7d8q"))

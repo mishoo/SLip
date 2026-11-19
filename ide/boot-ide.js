@@ -56,6 +56,9 @@ import "../js/primitives.js";
             document.body.style.padding = "2em";
             document.body.style.whiteSpace = "pre";
             document.body.style.fontFamily = "monospace";
+            document.body.style.backgroundColor = "white";
+            document.body.style.color = "black";
+            document.body.style.transition = "0.36s";
             [
                 LispSymbol.get("*STANDARD-OUTPUT*"),
                 LispSymbol.get("*ERROR-OUTPUT*"),
@@ -65,7 +68,7 @@ import "../js/primitives.js";
                 stream.onData = (_, str) => {
                     let txt = document.createTextNode(str);
                     document.body.appendChild(txt);
-                    window.scrollTo(0, document.body.scrollHeight);
+                    window.scrollTo(0, Number.MAX_SAFE_INTEGER);
                 };
             });
             let proc = new LispProcess(machine, LispSymbol.get("RECOMPILE-EVERYTHING").function);
@@ -75,11 +78,13 @@ import "../js/primitives.js";
                     let el = document.createElement("div");
                     el.innerHTML = `<span style='color: green; font-weight: bold;'>That took ${(t2 - t1).toFixed(2)}ms.<br/>Press ENTER to reload, T to run tests.</span>`;
                     document.body.appendChild(el);
-                    window.scrollTo(0, document.body.scrollHeight);
+                    window.scrollTo(0, Number.MAX_SAFE_INTEGER);
                     document.addEventListener("keydown", ev => {
                         if (ev.key == "Enter") {
                             window.location.replace(document.referrer);
                         } else if (ev.key.toLowerCase() == "t") {
+                            document.body.style.backgroundColor = "#222";
+                            document.body.style.color = "#2e2";
                             let p = new LispProcess(machine, LispSymbol.get("LOAD").function, false, "test/all.lisp");
                             p.watchers.push({
                                 resume() {
@@ -102,11 +107,6 @@ import "../js/primitives.js";
         console.time("Boot");
 
         load_fasls(["slip-bundle.fasl"], done);
-
-        // load_fasls([ "lisp/compiler.lisp" ], function(){
-        //     let lisp_files = LispCons.toArray(LispSymbol.get("*CORE-FILES*").value);
-        //     load_fasls(lisp_files, done);
-        // });
 
         function done() {
             console.timeEnd("Boot");

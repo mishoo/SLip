@@ -57,6 +57,8 @@
                        "test/loop2.lisp"
                        "test/loop3.lisp"
                        "test/loop4.lisp"
+                       "test/loop6.lisp"
+                       "test/loop7.lisp"
                        "test/handler-bind.lisp"
                        "test/handler-case.lisp"
                        "test/ignore-errors.lisp"
@@ -120,8 +122,18 @@
 
      (loop with count = (length files)
            for file in files
+           for code in (%:%http-get-multiple files)
            for i from 1
            do (progn
-                (format t ";; ~D/~D Loading ~A~%" i count file)
-                (with-output-to-string (*trace-output*)
-                  (load file)))))))
+                (format t ";; ~4,' D/~D Loading ~A~%" i count file)
+                (%:%load-from-code code file)))
+
+     ;; (loop with count = (length files)
+     ;;       for file in files
+     ;;       for i from 1
+     ;;       do (progn
+     ;;            (format t ";; ~4,' D/~D Loading ~A~%" i count file)
+     ;;            (with-output-to-string (*trace-output*)
+     ;;              (load file))))
+
+     )))

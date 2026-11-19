@@ -18,7 +18,7 @@
 (defconstant %to-string (%js-eval "function to_string(obj) { return obj + '' }"))
 
 (def-print (t obj)
-  (<< (%js-apply %to-string nil (vector obj))))
+  (<< (%js-apply %to-string (vector obj))))
 
 (def-print (number)
   (<< (number-string number *print-base*)))
@@ -30,6 +30,9 @@
      (print-object (%function-name function) out))
     (t
      (<< "#'#:anonymous-function"))))
+
+(def-print (native-function obj)
+  (<< (%:%dump obj)))
 
 (def-print (hash-table)
   (<< "#<HASH[" (length hash-table) "]")
@@ -87,7 +90,7 @@
            (slots (structure-slots def)))
       (<< "#S(")
       (print-object name out)
-      (foreach-index slots (lambda (slot index)
+      (foreach/index slots (lambda (slot index)
                              (<< " ")
                              (print-object (intern (strcat (getf slot :name)) "KEYWORD") out)
                              (<< " ")
@@ -124,7 +127,7 @@
 
 (def-print (string)
   (if *print-escape*
-      (<< #\" (replace-regexp #/["\\]/g string "\\$&") #\")
+      (<< #\" (regexp-replace string #/["\\]/g "\\$&") #\")
       (<< string)))
 
 (def-print (character)
@@ -215,7 +218,7 @@
                            (let ((ccol (%stream-col *pp-stream*)))
                              (if (or (< 12 (- ccol *indentation*))
                                      (and (symbolp (car lst))
-                                          (regexp-test #/^(?:with-|def)/i (symbol-name (car lst)))))
+                                          (regexp-test (symbol-name (car lst)) #/^(?:with-|def)/i)))
                                  (progn
                                    (setf first 'newline)
                                    (+ 2 *indentation*))
@@ -249,7 +252,7 @@
   (cond
     ((consp thing)
      (let ((printer (getf *pretty-printers* (car thing))))
-       (if printer
+       (if (and printer (listp (cdr thing)))
            (apply printer thing)
            (%pp-list thing t))))
     ((symbolp thing)
@@ -431,6 +434,8 @@
       (<< (%pp-symbol symbol))
       (with-indent 2 (%pp-body-indent (list form)))
       (%pp-body-indent body))))
+
+;; XXX: CASE and probably a bazillion other macros. :-\
 
 (def-pretty-print (multiple-value-bind destructuring-bind) (names values &rest body)
   (with-indent (%stream-col *pp-stream*)

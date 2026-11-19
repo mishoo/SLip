@@ -11,7 +11,7 @@
    '(
 
      &allow-other-keys &aux &body &key &optional &rest &whole &environment *
-     *error-output* *package* *read-table* *standard-input* *standard-output*
+     *error-output* *package* *readtable* *standard-input* *standard-output*
      *trace-output* + - / /= 1+ 1- < <= = > >= abs acos adjoin aif and append
      apply aref asin assert atan atom block boolean boundp caaaar caaadr caaar
      caadar caaddr caadr caar cadaar cadadr cadar caddar cadddr caddr cadr car
@@ -42,8 +42,8 @@
      number-fixed number-string number numberp oddp optimize or otherwise
      package-name package packagep parse-integer parse-number pi plusp pop
      prog prog* prog1 prog2 progn progv psetf psetq push pushnew quasiquote
-     quote quote-regexp random regexp regexp-exec regexp-test regexpp remhash
-     replace-regexp rest return return-from revappend reverse rotatef round
+     quote regexp-quote random regexp regexp-exec regexp-test regexpp remhash
+     regexp-replace rest return return-from revappend reverse rotatef round
      rplaca rplacd schar second set-timeout setf setq shadow shiftf sin sleep
      some space special speed sqrt standard-object string string-capitalize
      string-downcase string-equal string-greaterp string-lessp
@@ -54,7 +54,7 @@
      thread threadp throw type type-of typep unintern unless unsigned-byte
      unwind-protect upcase use-package values values-list vector vector-pop
      vector-push vectorp warn when with-output-to-string zerop λ
-     list-all-packages delete-package
+     list-all-packages delete-package *features* *read-suppress*
 
      stream input-stream output-stream text-input-stream text-output-stream
 
@@ -89,7 +89,6 @@
 (defmacro defpackage (name &rest options)
   (let ((nicknames nil)
         (use nil)
-        (local nil)
         (pak (gensym "DEFPACKAGE")))
     (foreach options
       (lambda (opt)
@@ -97,9 +96,7 @@
           (:nicknames
            (setq nicknames (append nicknames (cdr opt))))
           (:use
-           (setq use (append use (cdr opt))))
-          (:local-nicknames
-           (setq local (append local (cdr opt)))))))
+           (setq use (append use (cdr opt)))))))
     `(let ((,pak (make-package ',name ',use ',nicknames)))
        ,@(map1 (lambda (opt)
                  (case (car opt)
@@ -117,8 +114,10 @@
                    (:local-nicknames
                     `(progn
                        ,@(map1 (lambda (ln)
-                                 `(add-package-local-nickname ,(car ln) ,(cadr ln) ,pak))
-                               (cdr opt))))))
+                                 `(add-package-local-nickname ',(car ln) ',(cadr ln) ,pak))
+                               (cdr opt))))
+                   (:intern
+                    `(map1 (lambda (name) (intern name ,pak)) ',(cdr opt)))))
                options)
        ,pak)))
 
@@ -243,7 +242,7 @@
 ;; returns false. If the end of a sequence is reached, every returns
 ;; true. Thus, every returns true if and only if every invocation of
 ;; predicate returns true.
-(defun every (test . lists)
+(defun every (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) t
         (and (apply test (mapcar #'car tails))
@@ -269,7 +268,7 @@
 ;; without any invocation of the predicate returning true, some
 ;; returns false. Thus, some returns true if and only if some
 ;; invocation of predicate returns true.
-(defun some (test . lists)
+(defun some (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) nil
         (or (apply test (mapcar #'car tails))
@@ -288,7 +287,7 @@
 ;; returns true. If the end of a sequence is reached, notany returns
 ;; true. Thus, notany returns true if and only if it is not the case
 ;; that any invocation of predicate returns true.
-(defun notany (test . lists)
+(defun notany (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) t
         (if (apply test (mapcar #'car tails))
@@ -315,7 +314,7 @@
 ;; returns false. If the end of a sequence is reached, notevery
 ;; returns false. Thus, notevery returns true if and only if it is
 ;; not the case that every invocation of predicate returns true.
-(defun notevery (test . lists)
+(defun notevery (test &rest lists)
   (let scan ((tails lists))
     (if (finished tails) nil
         (if (apply test (mapcar #'car tails))
@@ -360,7 +359,7 @@
                               (when (consp (setq ,',vtail (%rplacd ,',vtail tmp)))
                                 (setq ,',vtail (last ,',vtail))))))
                        adders)))))
-      (foreach names #'mk-collector)
+      (mapc #'mk-collector names)
       `(let (,@(mapcar (lambda (name) `(,name (list nil))) lists))
          (let (,@(mapcar #'list tails lists))
            (macrolet (,@adders)
@@ -564,7 +563,8 @@
           (funcall (apply expander (cdr form)) value))
          ((symbolp expander)
           `(,expander ,@(cdr form) ,value))
-         ((error (strcat "Unknown SETF expander for " (car place) ": " expander))))))
+         (t
+          (error (strcat "Unknown SETF expander for " (car place) ": " expander))))))
     ((symbolp place)
      `(setq ,place ,value))
     (t (error "Unsupported SETF syntax"))))
@@ -633,7 +633,8 @@
   (cond
     ((safe-atom-p place)
      `(setq ,place (cons ,obj ,place)))
-    ((multiple-value-bind (temps value-forms store-vars store-form get-form)
+    (t
+     (multiple-value-bind (temps value-forms store-vars store-form get-form)
          (get-setf-expansion place)
        (let ((item (gensym "item"))
              (newval (gensym "newval")))
@@ -648,7 +649,8 @@
     (cond
       ((safe-atom-p place)
        `(%:%pop ,place))
-      ((multiple-value-bind (temps value-forms store-vars store-form get-form)
+      (t
+       (multiple-value-bind (temps value-forms store-vars store-form get-form)
            (get-setf-expansion place)
          `(let* (,@(mapcar #'list temps value-forms)
                  (,v ,get-form))
