@@ -516,7 +516,7 @@
          (apply #'croak msg)
 
          #+slip/conditions
-         (error 'sl:end-of-file
+         (error 'sl-stream::reader-end-of-file
                 :stream input
                 :format-control "~{~A~} (~D:~D)"
                 :format-arguments (list msg
@@ -542,8 +542,8 @@
               (setq ch (next))
               (cond
                 ((not ch)
-                 (croak "Unfinished string or regexp started on "
-                        (print-pos start)))
+                 (croak-eof "Unfinished string or regexp started on "
+                            (print-pos start)))
                 (escaped
                  (setq out (strcat out ch)
                        escaped nil)
@@ -582,8 +582,8 @@
             $next
               (case (next)
                 ((nil)
-                 (croak "Unfinished multiline comment started on "
-                        (print-pos start)))
+                 (croak-eof "Unfinished multiline comment started on "
+                            (print-pos start)))
                 (#\|
                  (cond
                    ((eql (peek) #\#)
@@ -736,7 +736,15 @@
            (#\/ (read-regexp))
            (#\( (read-vector))
            (#\' (list 'function (read-token)))
-           (#\: (make-symbol (read-symbol-part nil)))
+           (#\: (make-symbol
+                 (multiple-value-bind (name name-has-esc)
+                     (read-symbol-part nil)
+                   (cond
+                     ((and (string= name "")
+                           (not name-has-esc))
+                      (croak "Empty symbol name or reader bug"))
+                     (t
+                      name)))))
            (#\.
             (let ((tok (read-token)))
               (unless *read-suppress*

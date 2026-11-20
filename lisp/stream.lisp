@@ -31,10 +31,11 @@
     (unless (slot-boundp e 'position)
       (setf (slot-value e 'position) (%stream-pos stream)))))
 
-(define-condition reader-error (stream-error simple-condition)
-  ())
+(define-condition reader-error (stream-error simple-condition) ())
 
-(define-condition end-of-file (stream-error simple-condition) ())
+(define-condition end-of-file (stream-error) ())
+
+(define-condition reader-end-of-file (end-of-file simple-condition) ())
 
 (defmacro with-input-from-string ((var str) &body body)
   `(let ((,var (%make-text-memory-input-stream ,str)))
