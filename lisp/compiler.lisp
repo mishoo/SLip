@@ -567,7 +567,7 @@
          (let ((str (read-escaped #\/ t))
                (mods (read-while
                       (lambda (ch)
-                        (%memq (downcase ch) "gmiyu")))))
+                        (%memq (downcase ch) "dgimsuvy")))))
            (make-regexp str (downcase mods))))
 
        (skip-comment ()
