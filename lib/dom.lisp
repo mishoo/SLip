@@ -4,7 +4,7 @@
 
 (in-package :dom)
 
-(export '(document document-element create-document-fragment element elementp
+(export '(document body document-element create-document-fragment element elementp
           node nodep from-html append-to prepend-to remove-element insert-before
           insert-after remove-after replace-children replace-with has-animations
           first-child first-element-child last-child last-element-child next-sibling
@@ -21,6 +21,7 @@
 
 (defconstant document ((lambda-js () "return document")))
 (defconstant document-element ((lambda-js () "return document.documentElement")))
+(defconstant body ((lambda-js () "return document.body")))
 
 (defmacro define-simple-getter (name &optional (prop (%:%js-camelcase-name name)))
   `(defun-js ,name (element)

@@ -181,33 +181,34 @@
   (qq thing))
 
 (defmacro defparameter (name val &optional documentation)
-  (%special! name)
-  (%::maybe-xref-info name 'defparameter)
+  (maybe-xref-info name 'defparameter)
   `(progn
      (%special! ',name)
      (setq ,name ,val)))
 
 (defmacro defvar (name &optional (val nil val-passed-p) documentation)
-  (%special! name)
-  (%::maybe-xref-info name 'defvar)
+  (maybe-xref-info name 'defvar)
   `(progn
      (%special! ',name)
      ,@(when val-passed-p
          `((unless (boundp ',name)
              (setq ,name ,val))))))
 
+(defun warn-if-already-bound-constant (name)
+  (when (and *constant-warnings*
+             (%get-symbol-prop name :constant)
+             (boundp name))
+    (warn (strcat "Resetting constant: " name))))
+
 (defmacro defconstant (name val &optional documentation)
-  (%global! name)
-  (%set-symbol-prop name :constant t)
-  (%::maybe-xref-info name 'defconstant)
+  (maybe-xref-info name 'defconstant)
   `(progn
      (%global! ',name)
      (%set-symbol-prop ',name :constant t)
      (setq ,name ,val)))
 
 (defmacro defglobal (name &optional (val nil val-passed-p))
-  (%global! name)
-  (%::maybe-xref-info name 'defglobal)
+  (maybe-xref-info name 'defglobal)
   `(progn
      (%global! ',name)
      ,@(when val-passed-p
@@ -223,6 +224,7 @@
 (defvar *xref-info* nil)
 (defvar *load-timing* nil)
 (defvar *delay-eval* nil)
+(defvar *constant-warnings* nil)
 
 (defvar *compiler-macros* (make-weak-hash))
 (defvar *compiler-macro-val?* t)
@@ -499,11 +501,11 @@
          (when *current-file*
            (setq *current-pos* (%stream-line input)))
 
-         #-slip/conditions
+         #-SLIP/CONDITIONS
          (error/wp (strcat msg
                            " (" (%stream-line input) ":" (%stream-col input) ")"))
 
-         #+slip/conditions
+         #+SLIP/CONDITIONS
          (error 'sl:reader-error
                 :stream input
                 :format-control "~{~A~} (~D:~D)"
@@ -512,10 +514,10 @@
                                         (%stream-col input))))
 
        (croak-eof (&rest msg)
-         #-slip/conditions
+         #-SLIP/CONDITIONS
          (apply #'croak msg)
 
-         #+slip/conditions
+         #+SLIP/CONDITIONS
          (error 'sl-stream::reader-end-of-file
                 :stream input
                 :format-control "~{~A~} (~D:~D)"
@@ -1119,9 +1121,11 @@
 (defmacro return (&optional val)
   `(return-from nil ,val))
 
+(declaim (inline lambda-keyword-p))
 (defun lambda-keyword-p (sym)
   (%memq sym #(&optional &rest &body &key &aux &allow-other-keys)))
 
+(declaim (inline macro-keyword-p))
 (defun macro-keyword-p (sym)
   (%memq sym #(&whole &environment)))
 
@@ -1130,7 +1134,7 @@
             (seen nil))
     (cond
       ((symbolp args))
-      ((not (consp args))
+      ((atom args)
        (error/wp "Bad macro lambda list"))
       ((listp (car args))
        (when (and seen (symbolp (caar args)))
@@ -1286,14 +1290,15 @@
 ;; environment. Can't do proper analysis here, we'd have to call this after
 ;; the body has been transformed to some IR (to be defined) which clearly
 ;; marks references to local vs. free variables.
-(defun inline-call (lambda-list values &optional body)
-  (cond
-    ((symbolp lambda-list)
-     (setq body (%get-symbol-prop lambda-list :lambda-body))
-     (setq lambda-list (%get-symbol-prop lambda-list :lambda-list)))
-    ((eq 'lambda (car lambda-list))
-     (setq body (cddr lambda-list))
-     (setq lambda-list (parse-lambda-list (cadr lambda-list)))))
+(defun inline-call (fname values &optional
+                          (lambda-list nil lambda-list-passed-p)
+                          (body nil body-passed-p))
+  (when fname
+    (unless lambda-list-passed-p
+      (setq lambda-list (%get-symbol-prop fname :lambda-list)))
+    (unless body-passed-p
+      (setq body (%get-symbol-prop fname :lambda-body))))
+
   (let ((required (getf lambda-list :required))
         (optional (getf lambda-list :optional))
         (rest (getf lambda-list :rest))
@@ -1305,59 +1310,68 @@
         (resolved nil)
         (call-aok nil))
 
-    (foreach required
-      (lambda (varname)
-        (unless values
-          (error/wp (strcat "Missing required argument " varname)))
-        (push (list varname (pop values)) parallel)))
+    (labels ((find-key-arg (argname)
+               (let rec ((key key))
+                 (when key
+                   (if (eq argname (caaar key))
+                       (car key)
+                       (rec (cdr key))))))
 
-    (foreach optional
-      (lambda (argdef)
-        (destructuring-bind (varname &optional default suppname) argdef
-          (cond
-            ((null values)
-             (push (list varname default) sequential)
-             (when suppname
-               (push (list suppname nil) sequential)))
-            (t
-             (let ((temp (gensym)))
-               (push (list temp (pop values)) parallel)
-               (push (list varname temp) sequential)
+             (find-key-value (argname)
+               (let rec ((v values))
+                 (when v
+                   (if (eq argname (car v))
+                       (cadr v)
+                       (rec (cddr v))))))
+
+             (want-constant (argname)
+               (multiple-value-bind (const? value) (constant-value argname)
+                 (unless const?
+                   (return-from inline-call 'decline))
+                 value)))
+
+      (foreach required
+        (lambda (varname)
+          (unless values
+            (error/wp (strcat "Missing required argument " varname)))
+          (push (list varname (pop values)) parallel)))
+
+      (foreach optional
+        (lambda (argdef)
+          (destructuring-bind (varname &optional default suppname) argdef
+            (cond
+              ((null values)
+               (multiple-value-bind (const? value) (constant-value default)
+                 (if const?
+                     (push (list varname value) parallel)
+                     (push (list varname default) sequential)))
                (when suppname
-                 (push (list suppname t) sequential))))))))
+                 (push (list suppname nil) parallel)))
+              (t
+               (push (list varname (pop values)) parallel)
+               (when suppname
+                 (push (list suppname t) parallel)))))))
 
-    (when rest
-      (push (list rest `(list ,@values)) parallel))
+      (when rest
+        (cond
+          (sequential
+           ;; if we already have stuff in `sequential', that means there are
+           ;; no more values. `rest' goes there as well, because earlier
+           ;; bindings in `sequential' must not see it.
+           (push (list rest nil) sequential))
+          (t
+           (push (list rest `(list ,@values)) parallel))))
 
-    (when key
-      (labels ((find-key-arg (argname)
-                 (let rec ((key key))
-                   (when key
-                     (if (eq argname (caaar key))
-                         (car key)
-                         (rec (cdr key))))))
-
-               (find-key-value (argname)
-                 (let rec ((v values))
-                   (when v
-                     (if (eq argname (car v))
-                         (cadr v)
-                         (rec (cddr v))))))
-
-               (constant (argname)
-                 (multiple-value-bind (const? value) (constant-value argname)
-                   (if const? value
-                       (return-from inline-call 'decline)))))
-
+      (when key
         (unless (evenp (length values))
           (error/wp "INLINE-CALL: odd number of &key arguments"))
 
-        (setq call-aok (constant (find-key-value :allow-other-keys)))
+        (setq call-aok (want-constant (find-key-value :allow-other-keys)))
 
         (let rec ((v values)
                   (index 1))
           (when v
-            (let* ((argname (constant (car v)))
+            (let* ((argname (want-constant (car v)))
                    (argval (cadr v))
                    (keyarg (find-key-arg argname)))
               (cond
@@ -1399,17 +1413,20 @@
                     sequential)
               (when (caddr keyarg) ;; supplied-p, define as NIL
                 (push (list (caddr keyarg) nil)
-                      sequential)))))))
+                      sequential))))))
 
-    ;; &AUX list is cute too, just dump them all to SEQUENTIAL.
-    (foreach aux
-      (lambda (argdef)
-        (destructuring-bind (varname &optional value) argdef
-          (push (list varname value) sequential))))
+      ;; &AUX list is cute too, just dump them all to SEQUENTIAL.
+      (foreach aux
+        (lambda (argdef)
+          (destructuring-bind (varname &optional value) argdef
+            (push (list varname value) sequential))))
 
-    `(let ,(nreverse parallel)
-       (let* ,(nreverse sequential)
-         ,@body))))
+      `(let ,(nreverse parallel)
+         (let* ,(nreverse sequential)
+           (block ,fname
+             (let ()
+               ;; XXX: declarations won't work.
+               ,@body)))))))
 
 ;;;; This has been implemented as primitive (%:%find-in-env) because it's called
 ;;;; a lot during compilation and it's embarrasingly slow.
@@ -1638,7 +1655,7 @@
 (defmacro defmacro (name lambda-list . body)
   (when (%primitivep name)
     (error/wp (strcat "We shall not DEFMACRO on " name " (primitive function)")))
-  (%::maybe-xref-info name 'defmacro)
+  (maybe-xref-info name 'defmacro)
   (check-not-locked name)
   `(%macro! ',name ,(macro-lambda name lambda-list body)))
 
@@ -1647,9 +1664,9 @@
 
 (defmacro define-compiler-macro (name args &body body)
   (multiple-value-bind (setter name) (%:maybe-setter name)
-    (%:maybe-xref-info name (if setter
-                                'compiler-macro-setf
-                                'compiler-macro))
+    (maybe-xref-info name (if setter
+                              'compiler-macro-setf
+                              'compiler-macro))
     (let ((form (if (eq '&whole (car args))
                     (prog1
                         (cadr args)
@@ -2126,17 +2143,21 @@
                        (when (or (numberp val)
                                  (characterp val)
                                  (symbolp val)
-                                 (stringp val))
+                                 (stringp val)
+                                 (regexpp val))
                          (gen "CONST" val)))))
                   (t
                    (gen "GVAR" (unknown-variable name env)))))))
 
      (gen-set (name env &optional (local (find-var name env)))
-       (if (find-special name env)
-           (gen "GSET" name)
-           (if local
-               (gen "LSET" (car local) (cadr local))
-               (gen "GSET" (unknown-variable name env)))))
+       (cond
+         ((find-special name env)
+          (gen "GSET" name))
+         (local
+          (gen "LSET" (car local) (cadr local)))
+         (t
+          (warn-if-already-bound-constant name)
+          (gen "GSET" (unknown-variable name env)))))
 
      (mklabel ()
        (gensym "L"))
@@ -2658,7 +2679,7 @@
                     (let ((lambda-list (%get-symbol-prop f :lambda-list))
                           (body (%get-symbol-prop f :lambda-body)))
                       (when body
-                        (let ((form (inline-call lambda-list args body)))
+                        (let ((form (inline-call f args lambda-list body)))
                           (unless (eq form 'decline)
                             (return-from maybe-inline-global
                               (comp form env val? more?)))))))
@@ -3310,7 +3331,8 @@
 (defun make-fasl-bundle (&optional (output "slip-bundle.fasl"))
   (%gensym-reset)
   (with-undefined-warnings
-    (compile-bundle *core-files* output)))
+    (let ((*features* (cons :slip/final-bundle *features*)))
+      (compile-bundle *core-files* output))))
 
 (defun recompile-everything ()
   (let ((files (list* "lisp/compiler.lisp" ;; compile this one twice.

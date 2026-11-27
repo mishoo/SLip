@@ -38,6 +38,12 @@
 (defun send-ymacs-notify (what value)
   (%send-ymacs-notify (strcat what) value))
 
+(defun ymacs-print-object-to-string (obj)
+  (handler-case (print-object-to-string obj)
+    (error (lambda (x)
+             "An error occurred while printing object. Check devtools console."
+             (%:console.dir obj x)))))
+
 (defmacro define-handler (what (&rest args) &body body)
   (let ((name (intern (strcat "EXEC-" what)))
         (pass-args (gensym)))
@@ -51,9 +57,9 @@
                   (block out
                     (handler-bind
                         ((warning (lambda (x)
-                                    (send-ymacs-notify :warning (format nil "~A" x))))
+                                    (send-ymacs-notify :warning (ymacs-print-object-to-string x))))
                          (error (lambda (x)
-                                  (send-ymacs-notify :error (format nil "~A" x))
+                                  (send-ymacs-notify :error (ymacs-print-object-to-string x))
                                   (return-from out x))))
                       (let ((ret (apply #',name ,pass-args)))
                         (send-ymacs-reply req-id ,what ret)
@@ -71,11 +77,11 @@
     (let ((expr (handler-case (read-from-string code)
                   (end-of-file (c)
                     (return-from out
-                      (vector nil (print-object-to-string c))))
+                      (vector nil (ymacs-print-object-to-string c))))
                   (reader-error (c)
                     (return-from out
                       (vector nil
-                              (print-object-to-string c)
+                              (ymacs-print-object-to-string c)
                               (stream-error-line c)
                               (stream-error-column c)
                               (stream-error-position c)))))))
@@ -106,7 +112,7 @@
     ((stringp (car vals))
      (car vals))
     (t
-     (print-object-to-string (car vals)))))
+     (ymacs-print-object-to-string (car vals)))))
 
 (define-handler :eval-print (expr)
   (multiple-value-call #'ymacs-print
@@ -219,7 +225,7 @@
                         *package*))
          (reader (%:lisp-reader expstring nil))
          (exp (cdr (funcall reader :toplevel))))
-    (print-object-to-string (macroexpand-1 exp))))
+    (ymacs-print-object-to-string (macroexpand-1 exp))))
 
 (define-handler :macroexpand-all
     (package expstring &optional sl-mexp::*expand-compiler-macros*)
@@ -227,7 +233,7 @@
                         *package*))
          (reader (%:lisp-reader expstring nil))
          (exp (cdr (funcall reader :toplevel))))
-    (print-object-to-string (macroexpand-all exp))))
+    (ymacs-print-object-to-string (macroexpand-all exp))))
 
 (defglobal *thread*
   (%:%make-thread

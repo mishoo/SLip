@@ -191,7 +191,9 @@
     ((null lists)
      (error "Missing list argument to MAPC"))
     ((null (cdr lists))
-     `(mapc1 ,func ,@lists))
+     (if *compiler-macro-val?*
+         `(mapc1 ,func ,(car lists))
+         `(foreach ,(car lists) ,func)))
     ((null (cddr lists))
      `(mapc2 ,func ,@lists))
     (t

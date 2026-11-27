@@ -44,6 +44,7 @@
 
 (defclass simple-condition (condition)
   ((format-control :initarg :format-control
+                   :initform "SIMPLE-CONDITION (no message provided)"
                    :accessor simple-condition-format-control)
    (format-arguments :initarg :format-arguments
                      :initform nil

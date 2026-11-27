@@ -23,6 +23,7 @@
              (comp (gensym))
              (global (intern (format nil "TEST.~A" name)))
              (ok (gensym)))
+        (%:%special! global)
         `(flet ((,name ()
                   (let (,val ,exp ,comp ,ok)
                     (when *log*

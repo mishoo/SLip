@@ -23,19 +23,20 @@
    (position :initarg :position :reader stream-error-position)))
 
 (defmethod initialize-instance :after ((e stream-error) &key)
-  (with-slots (stream) e
-    (unless (slot-boundp e 'line)
-      (setf (slot-value e 'line) (%stream-line stream)))
-    (unless (slot-boundp e 'column)
-      (setf (slot-value e 'column) (%stream-col stream)))
-    (unless (slot-boundp e 'position)
-      (setf (slot-value e 'position) (%stream-pos stream)))))
+  (when (slot-boundp e 'stream)
+    (with-slots (stream) e
+      (unless (slot-boundp e 'line)
+        (setf (slot-value e 'line) (%stream-line stream)))
+      (unless (slot-boundp e 'column)
+        (setf (slot-value e 'column) (%stream-col stream)))
+      (unless (slot-boundp e 'position)
+        (setf (slot-value e 'position) (%stream-pos stream))))))
 
 (define-condition reader-error (stream-error simple-condition) ())
 
 (define-condition end-of-file (stream-error) ())
 
-(define-condition reader-end-of-file (end-of-file simple-condition) ())
+(define-condition reader-end-of-file (end-of-file reader-error) ())
 
 (defmacro with-input-from-string ((var str) &body body)
   `(let ((,var (%make-text-memory-input-stream ,str)))
@@ -86,13 +87,11 @@
   (declare (ignore recursive-p))
   (check-type input-stream text-input-stream)
   (let* ((eof nil)
-         (line (with-output-to-string (out)
-                 (loop for ch = (%stream-next input-stream)
-                       unless ch do (progn
-                                      (setf eof t)
-                                      (return nil))
-                       until (eq #\Newline ch)
-                       do (%stream-put out ch)))))
+         (line (loop for ch = (%stream-next input-stream)
+                     until (or (eql #\Newline ch)
+                               (unless ch
+                                 (setf eof t)))
+                     strcat ch)))
     (if (and eof (zerop (length line)))
         (if eof-error-p
             (error 'end-of-file :stream input-stream)
