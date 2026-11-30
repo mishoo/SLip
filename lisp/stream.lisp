@@ -67,7 +67,8 @@
   (declare (ignore recursive-p))
   (check-type input-stream text-input-stream)
   (let ((val (if peek-type
-                 (loop with test = (if (eq t peek-type) #'%:whitespacep
+                 (loop with test = (if peek-type
+                                       #'%:whitespacep
                                        (lambda (ch)
                                          (not (eq ch peek-type))))
                        for ch = (%stream-peek input-stream)

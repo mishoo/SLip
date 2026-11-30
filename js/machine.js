@@ -810,17 +810,27 @@ var optimize = (function(){
             code.splice(i+1, 1);
             return true;
         }
-
-        // this seems pointless... but is it?
-        // if (i+1 < code.length && (code[i+0][0] === "LSETPS" &&
-        //                           code[i+1][0] === "LGET" &&
-        //                           code[i+1][1] === code[i+0][1] &&
-        //                           code[i+1][2] === code[i+0][2])) {
-        //     code[i+0][0] = "LSET";
-        //     code.splice(i+1, 1);
-        //     return true;
-        // }
-
+        if (i+1 < code.length && (code[i+0][0] === "LSETPS" &&
+                                  code[i+1][0] === "JUMP")) {
+            let idx = find_target(code, code[i+1][1]);
+            if (idx && (code[idx][0] === "LVAR" &&
+                        code[idx][1] === code[i][1] &&
+                        code[idx][2] === code[i][2])) {
+                let nt = new LispSymbol();
+                code[i][0] = "LSET";
+                code[i+1] = [ "JUMP", nt ];
+                code.splice(idx+1, 0, nt);
+                return true;
+            }
+        }
+        if (i+1 < code.length && (code[i+0][0] === "LSETPS" &&
+                                  code[i+1][0] === "LVAR" &&
+                                  code[i+0][1] === code[i+1][1] &&
+                                  code[i+0][2] === code[i+1][2])) {
+            code[i][0] = "LSET";
+            code.splice(i+1, 1);
+            return true;
+        }
     }
     return function optimize(code) {
         let pass = 0;
