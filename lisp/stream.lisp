@@ -244,7 +244,7 @@
          (destructuring-bind (subchar) args
            (gethash subchar subchars)))))))
 
-(defun maybe-terminating-char (char non-terminating-p &optional (readtable *readtable*))
+(defun %maybe-terminating-char (char non-terminating-p &optional (readtable *readtable*))
   (let ((terminators (gethash :terminating readtable)))
     (cond
       (non-terminating-p
@@ -259,7 +259,7 @@
     (unless dispatchers
       (setf dispatchers (setf (gethash :dispatchers readtable)
                               (make-hash-table))))
-    (maybe-terminating-char char non-terminating-p readtable)
+    (%maybe-terminating-char char non-terminating-p readtable)
     (setf (gethash char dispatchers)
           (%make-dispatcher char readtable))))
 
@@ -278,7 +278,7 @@
     (when dsp (funcall dsp :get subchar))))
 
 (defun set-macro-character (char reader &optional non-terminating-p (readtable *readtable*))
-  (maybe-terminating-char char non-terminating-p readtable)
+  (%maybe-terminating-char char non-terminating-p readtable)
   (setf (gethash char readtable)
         (lambda (r)
           (funcall reader (funcall r :stream) char))))
