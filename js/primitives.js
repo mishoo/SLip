@@ -1177,7 +1177,7 @@ defp("code-char", false, function(m, nargs){
     return LispChar.fromCode(code);
 });
 
-defp("letterp", false, function(m, nargs){
+defp("alpha-char-p", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     var ch = m.pop();
     checktype(ch, LispChar);

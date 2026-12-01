@@ -32,10 +32,10 @@
      gethash go hash-copy hash-iterator hash-keys hash-table hash-table-p
      hash-values identity if ignore import in-package incf integer integerp
      intern it iterator-next keywordp labels lambda lambda-list-keywords last
-     length let let* letterp list list* listp load locally log macro-function
-     macroexpand macroexpand-1 macrolet make-array make-hash make-list
-     make-package make-regexp make-symbol make-vector makunbound mapc mapcar
-     mapcan maplist max member min minusp mod most-negative-fixnum
+     length let let* alpha-char-p list list* listp load locally log
+     macro-function macroexpand macroexpand-1 macrolet make-array make-hash
+     make-list make-package make-regexp make-symbol make-vector makunbound
+     mapc mapcar mapcan maplist max member min minusp mod most-negative-fixnum
      most-positive-fixnum multiple-value-bind multiple-value-call
      multiple-value-list multiple-value-prog1 multiple-value-setq name-char
      nconc nil not notany notevery nreconc nreverse nth nthcdr null endp
