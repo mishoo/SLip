@@ -97,6 +97,8 @@
            (setq nicknames (append nicknames (cdr opt))))
           (:use
            (setq use (append use (cdr opt)))))))
+    (when (keywordp name)
+      (%:maybe-xref-info name 'package))
     `(let ((,pak (make-package ',name ',use ',nicknames)))
        ,@(map1 (lambda (opt)
                  (case (car opt)
