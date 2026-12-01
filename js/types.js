@@ -36,7 +36,7 @@ export class LispChar {
     static #OBJECTS = new Map();
 
     static fromName(name) {
-        if (name.length == 1) return LispChar.get(name); // hack
+        if ([...name].length == 1) return LispChar.get(name); // hack
         let ch = LispChar.#NAMES_FROM.get(name.toUpperCase());
         return ch ? LispChar.get(ch) : false;
     }
