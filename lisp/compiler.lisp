@@ -1659,6 +1659,106 @@
   (check-not-locked name)
   `(%macro! ',name ,(macro-lambda name lambda-list body)))
 
+(defun constant-value (form)
+  (cond
+    ((or (eq form t)
+         (eq form nil)
+         (numberp form)
+         (stringp form)
+         (keywordp form)
+         (regexpp form)
+         (characterp form)
+         (vectorp form)
+         (functionp form)
+         (%:%std-instance-p form)
+         (%:%structp form))
+     (values t form))
+
+    ((and (consp form)
+          (eq 'quote (car form))
+          (listp (cdr form))
+          (null (cddr form)))
+     (values t (cadr form)))
+
+    ((and (consp form)
+          (eq 'progn (car form))
+          (listp (cdr form))
+          (null (cddr form)))
+     (constant-value (cadr form)))
+
+    ((symbolp form)
+     (cond
+       ((find-var-in-compiler-env form)
+        ;; XXX: support for local constants to be added when we have Smart
+        ;; Compiler™, if ever.
+        nil)
+       ((%:%get-symbol-prop form :constant)
+        (values t (symbol-value form)))))))
+
+(defun extract-constants (list)
+  (let ((const '())
+        (rest '()))
+    (foreach list
+      (lambda (el)
+        (multiple-value-bind (const? value) (constant-value el)
+          (if const?
+              (push value const)
+              (push el rest)))))
+    (values (nreverse const)
+            (nreverse rest))))
+
+(defun process-macros (form)
+  (let rec ((form (macroexpand form)))
+    (aif (and (consp form)
+              (compiler-macro-function (car form)))
+         (let ((next (funcall it form)))
+           (if (eq next form)
+               next
+               (rec (macroexpand next))))
+         form)))
+
+(defun process-constants (form &key chain (max-chain 10) (reduce-single t) (macroexpand t))
+  (when (and chain (atom chain))
+    (setq chain (list chain)))
+  (let ((func (car form))
+        (args (cdr form))
+        (changed nil))
+    (when macroexpand
+      (setq args
+            (map1 (lambda (form)
+                    (let ((expanded (process-macros form)))
+                      (unless (eq expanded form)
+                        (setq changed t))
+                      expanded))
+                  args)))
+    (labels ((maybe-chain (things modified?)
+               (cond
+                 ((and chain
+                       (cdr things)
+                       (< (length things) max-chain))
+                  (let rec ((things (cddr things))
+                            (result `(,@chain ,(car things) ,(cadr things))))
+                    (if things
+                        (rec (cdr things)
+                             `(,@chain ,result ,(car things)))
+                        result)))
+                 ((and reduce-single (not (cdr things)))
+                  `(values ,(car things)))
+                 (modified?
+                  `(,func ,@things))
+                 (t
+                  form))))
+      (multiple-value-bind (constants variables) (extract-constants args)
+        (cond
+          ((null variables)
+           (apply func constants))
+          ((cdr constants)
+           (maybe-chain (list* (apply func constants) variables) t))
+          (constants
+           (maybe-chain (list* (car constants) variables) changed))
+          (t
+           (maybe-chain variables changed)))))))
+
 ;; let's define early some compiler macros, so that the compiler itself can
 ;; benefit from them.
 
@@ -1682,13 +1782,7 @@
 
 (labels
     ((reduce-form (form)
-       (aif (and (consp form)
-                 (compiler-macro-function (car form)))
-            (let ((exp (funcall it form)))
-              (if (eq exp form)
-                  exp
-                  (reduce-form exp)))
-            form))
+       (process-macros form))
 
      (reduce-sum (nums)
        (cond
@@ -1732,7 +1826,10 @@
   (define-compiler-macro + (&whole form &rest nums)
     (or (and (null (cddr nums))
              (reduce-sum (map1 #'reduce-form nums)))
-        form))
+        (process-constants form :chain '(%:%op ADD))))
+
+  (define-compiler-macro * (&whole form)
+    (process-constants form))
 
   (define-compiler-macro - (&whole form &rest nums)
     (or (and (null (cddr nums))
@@ -1881,42 +1978,6 @@
 (defmacro with-extenv (forms . body)
   `(let ((env (extenv env ,@forms)))
      (with-env ,@body)))
-
-(defun constant-value (form)
-  (cond
-    ((or (eq form t)
-         (eq form nil)
-         (numberp form)
-         (stringp form)
-         (keywordp form)
-         (regexpp form)
-         (characterp form)
-         (vectorp form)
-         (functionp form)
-         (%:%std-instance-p form)
-         (%:%structp form))
-     (values t form))
-
-    ((and (consp form)
-          (eq 'quote (car form))
-          (listp (cdr form))
-          (null (cddr form)))
-     (values t (cadr form)))
-
-    ((and (consp form)
-          (eq 'progn (car form))
-          (listp (cdr form))
-          (null (cddr form)))
-     (constant-value (cadr form)))
-
-    ((symbolp form)
-     (cond
-       ((find-var-in-compiler-env form)
-        ;; XXX: support for local constants to be added when we have Smart
-        ;; Compiler™, if ever.
-        nil)
-       ((%:%get-symbol-prop form :constant)
-        (values t (symbol-value form)))))))
 
 (defun always-true-p (form)
   (multiple-value-bind (const? val) (constant-value form)

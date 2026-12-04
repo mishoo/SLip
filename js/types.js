@@ -308,7 +308,6 @@ export class LispPackage {
         return LispPackage.#PACKAGES;
     };
     static delete(pak) {
-        let name = pak.name;
         pak.name = false;
         for (let [ n, p ] of Object.entries(LispPackage.#PACKAGES)) {
             if (p === pak) {

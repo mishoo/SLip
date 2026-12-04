@@ -78,17 +78,8 @@
       ((not p) ret)
     (setq ret (op-and ret (car p)))))
 
-(define-compiler-macro logand (&rest integers)
-  (cond
-    ((null integers) -1)
-    ((null (cdr integers)) (car integers))
-    ((and (integerp (car integers))
-          (integerp (cadr integers)))
-     `(logand ,(op-and (car integers) (cadr integers))
-              ,@(cddr integers)))
-    (t
-     `(logand (op-and ,(car integers) ,(cadr integers))
-              ,@(cddr integers)))))
+(define-compiler-macro logand (&whole form)
+  (%:process-constants form :chain 'op-and))
 
 (defun logior (&rest integers)
   (do ((ret 0)
@@ -96,17 +87,8 @@
       ((not p) ret)
     (setq ret (op-ior ret (car p)))))
 
-(define-compiler-macro logior (&rest integers)
-  (cond
-    ((null integers) 0)
-    ((null (cdr integers)) (car integers))
-    ((and (integerp (car integers))
-          (integerp (cadr integers)))
-     `(logior ,(op-ior (car integers) (cadr integers))
-              ,@(cddr integers)))
-    (t
-     `(logior (op-ior ,(car integers) ,(cadr integers))
-              ,@(cddr integers)))))
+(define-compiler-macro logior (&whole form)
+  (%:process-constants form :chain 'op-ior))
 
 (defun logxor (&rest integers)
   (do ((ret 0)
@@ -114,18 +96,8 @@
       ((not p) ret)
     (setq ret (op-xor ret (car p)))))
 
-(define-compiler-macro logxor (&rest integers)
-  (let ((len (length integers)))
-    (cond
-      ((null integers) 0)
-      ((null (cdr integers)) (car integers))
-      ((and (integerp (car integers))
-            (integerp (cadr integers)))
-       `(logxor ,(op-xor (car integers) (cadr integers))
-                ,@(cddr integers)))
-      (t
-       `(logxor (op-xor ,(car integers) ,(cadr integers))
-                ,@(cddr integers))))))
+(define-compiler-macro logxor (&whole form)
+  (%:process-constants form :chain 'op-xor))
 
 (defun logtest (integer1 integer2)
   (/= 0 (op-and integer1 integer2)))

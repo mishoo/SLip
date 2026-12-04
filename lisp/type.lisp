@@ -55,7 +55,10 @@
    'input-stream   '%input-stream-p
    'output-stream  '%output-stream-p
    'string         'stringp
+   'simple-string  'stringp
    'vector         'vectorp
+   'simple-vector  'vectorp
+   'array          'arrayp
    'regexp         'regexpp))
 
 (defglobal *ext-types* *built-in-types*)
