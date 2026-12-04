@@ -1370,15 +1370,20 @@ export function unserialize(code) {
 }
 
 function instructize(code) {
-    for (let i = 0; i < code.length;) {
-        let op = code[i];
-        code[i] = OP_RUN[op];
-        i++;
-        if (op === OP.FN) {
-            instructize(code[i]);
+    //let stats = {};
+    (function doit(code) {
+        for (let i = 0; i < code.length;) {
+            let op = code[i];
+            code[i] = OP_RUN[op];
+            //stats[OP_REV[op]] = (stats[OP_REV[op]] || 0) + 1;
+            i++;
+            if (op === OP.FN) {
+                doit(code[i]);
+            }
+            i += OP_LEN[op];
         }
-        i += OP_LEN[op];
-    }
+    }(code));
+    //console.log(stats);
 }
 
 function find_binding(env, symbol) {

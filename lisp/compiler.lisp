@@ -1781,10 +1781,7 @@
                   *compiler-macros*))))
 
 (labels
-    ((reduce-form (form)
-       (process-macros form))
-
-     (reduce-sum (nums)
+    ((reduce-sum (nums)
        (cond
          ((not nums) 0)
          ((not (cdr nums)) (car nums))
@@ -1825,7 +1822,7 @@
 
   (define-compiler-macro + (&whole form &rest nums)
     (or (and (null (cddr nums))
-             (reduce-sum (map1 #'reduce-form nums)))
+             (reduce-sum (map1 #'process-macros nums)))
         (process-constants form :chain '(%:%op ADD))))
 
   (define-compiler-macro * (&whole form)
@@ -1833,56 +1830,56 @@
 
   (define-compiler-macro - (&whole form &rest nums)
     (or (and (null (cddr nums))
-             (reduce-sub (map1 #'reduce-form nums)))
+             (reduce-sub (map1 #'process-macros nums)))
         form))
 
   (define-compiler-macro 1+ (value)
-    `(%op INC ,(reduce-form value)))
+    `(%op INC ,(process-macros value)))
 
   (define-compiler-macro 1- (value)
-    `(%op DEC ,(reduce-form value)))
+    `(%op DEC ,(process-macros value)))
 
   (define-compiler-macro < (&whole form &rest nums)
     (cond
       ((cddr nums) form)
-      ((eq 0 (reduce-form (car nums)))
-       `(%op PLUSP ,(reduce-form (cadr nums))))
-      ((eq 0 (reduce-form (cadr nums)))
-       `(%op MINUSP ,(reduce-form (car nums))))
+      ((eql 0 (process-macros (car nums)))
+       `(%op PLUSP ,(process-macros (cadr nums))))
+      ((eql 0 (process-macros (cadr nums)))
+       `(%op MINUSP ,(process-macros (car nums))))
       (t
-       `(%op LT ,(reduce-form (car nums)) ,(reduce-form (cadr nums))))))
+       `(%op LT ,(process-macros (car nums)) ,(process-macros (cadr nums))))))
 
   (define-compiler-macro <= (&whole form &rest nums)
     (if (cddr nums) form
-        `(%op LTE ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+        `(%op LTE ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
   (define-compiler-macro > (&whole form &rest nums)
     (cond
       ((cddr nums) form)
-      ((eq 0 (reduce-form (car nums)))
-       `(%op MINUSP ,(reduce-form (cadr nums))))
-      ((eq 0 (reduce-form (cadr nums)))
-       `(%op PLUSP ,(reduce-form (car nums))))
+      ((eql 0 (process-macros (car nums)))
+       `(%op MINUSP ,(process-macros (cadr nums))))
+      ((eql 0 (process-macros (cadr nums)))
+       `(%op PLUSP ,(process-macros (car nums))))
       (t
-       `(%op GT ,(reduce-form (car nums)) ,(reduce-form (cadr nums))))))
+       `(%op GT ,(process-macros (car nums)) ,(process-macros (cadr nums))))))
 
   (define-compiler-macro >= (&whole form &rest nums)
     (if (cddr nums) form
-        `(%op GTE ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+        `(%op GTE ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
   (define-compiler-macro = (&whole form &rest nums)
     (if (cddr nums) form
-        `(%op NUMEQ ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+        `(%op NUMEQ ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
   (define-compiler-macro /= (&whole form &rest nums)
     (if (cddr nums) form
-        `(%op NUMNEQ ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+        `(%op NUMNEQ ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
   (define-compiler-macro plusp (val)
-    `(%op PLUSP ,(reduce-form val)))
+    `(%op PLUSP ,(process-macros val)))
 
   (define-compiler-macro minusp (val)
-    `(%op MINUSP ,(reduce-form val))))
+    `(%op MINUSP ,(process-macros val))))
 
 (defun identity (x) x)
 

@@ -718,8 +718,16 @@ Ymacs_Buffer.newCommands({
                     sl_log(ret);
                     var pak2 = MACHINE().eval_string(false, "%::*PACKAGE*");
                     if (pak1 !== pak2) {
-                        self.cmd("sl_repl_prompt");
-                        sl_log(";; package changed.");
+                        let pos = +self.point();
+                        if (pos == +self.getq("sl_repl_marker")) {
+                            self.cmd("beginning_of_line");
+                            self.setq("sl_repl_marker", null);
+                            self.cmd("delete_region", self.point(), pos);
+                            self.cmd("sl_repl_prompt");
+                        } else {
+                            self.cmd("sl_repl_prompt");
+                            sl_log(";; package changed.");
+                        }
                     }
                 });
             } else if (ret.length === 2) {
