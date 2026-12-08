@@ -107,16 +107,48 @@
              (opt-list first (cadr second) (caddr second)))
             (t
              (list 'cons first second)))))
+      (qq-vector (x)
+        (let ((segments nil)
+              (curr nil)
+              (length (length x)))
+          (let rec ((i 0))
+            (cond
+              ((< i length)
+               (let ((el (svref x i)))
+                 (cond
+                   ((atom el)
+                    (push el curr))
+                   ((eq 'qq-unquote (car el))
+                    (push (cadr el) curr))
+                   ((eq 'qq-splice (car el))
+                    (when curr
+                      (push `(vector ,@(nreverse curr)) segments)
+                      (setq curr nil))
+                    (push `(apply #'vector ,(cadr el)) segments))
+                   (t
+                    (push (qq el) curr)))
+                 (rec (1+ i))))
+              ((and curr segments)
+               `(vector-concat ,@(nreverse segments)
+                               (vector ,@(nreverse curr))))
+              (segments
+               `(vector-concat ,@(nreverse segments)))
+              (curr
+               `(vector ,@(nreverse curr)))
+              (t
+               ;; well, we should never get here, but for completion...
+               #())))))
       (qq (x)
         (cond
           ((or (numberp x)
                (stringp x)
                (regexpp x)
                (characterp x)
-               (vectorp x)
                (hash-table-p x))
            x)
-          ((not (consp x))
+          ((vectorp x)
+           (qq-vector x))
+          ((atom x)
            (if x (list 'quote x)))
           ((eq 'qq-unquote (car x))
            (cadr x))
@@ -848,19 +880,14 @@
            val))
 
        (read-quasiquote ()
-         (skip-ws)
-         (cond
-           ((%memq (peek) "(`',")
-            (let* ((qq (list nil))
-                   (*in-qq* (cons qq *in-qq*))
-                   (val (maybe-set-ref (list nil))))
-              (%rplacd val (list (read-token)))
-              (if (car qq)
-                  (%rplaca val 'quasiquote)
-                  (%rplaca val 'quote))
-              val))
-           (t
-            (list 'quote (read-token)))))
+         (let* ((qq (list nil))
+                (*in-qq* (cons qq *in-qq*))
+                (val (maybe-set-ref (list nil))))
+           (%rplacd val (list (read-token)))
+           (if (car qq)
+               (%rplaca val 'quasiquote)
+               (%rplaca val 'quote))
+           val))
 
        (read-comma ()
          (unless *in-qq* (croak "Comma outside quasiquote"))
