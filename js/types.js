@@ -602,7 +602,14 @@ class Message {
 
 let PID = 0;
 let QUEUE = new LispQueue();
-const HAS_SCHEDULER = typeof globalThis.scheduler?.postTask === "function";
+let schedule;
+if (typeof globalThis.scheduler?.postTask === "function") {
+    schedule = (task) => globalThis.scheduler.postTask(task);
+} else if (typeof globalThis.process?.nextTick === "function") {
+    schedule = (task) => globalThis.process.nextTick(task);
+} else {
+    schedule = (task) => setTimeout(task, 0);
+}
 
 const start = () => {
     let count = 0, startTime = performance.now(), process, cell;
@@ -644,8 +651,7 @@ const start = () => {
             console.log(process);
         }
     }
-    if (HAS_SCHEDULER) scheduler.postTask(start);
-    else setTimeout(start, 0);
+    schedule(start);
 };
 
 export class LispProcess {
