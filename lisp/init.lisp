@@ -41,8 +41,8 @@
      nconc nil not notany notevery nreconc nreverse nth nthcdr null endp
      number-fixed number-string number numberp oddp optimize or otherwise
      package-name package packagep parse-integer parse-number pi plusp pop
-     prog prog* prog1 prog2 progn progv psetf psetq push pushnew quasiquote
-     quote regexp-quote random regexp regexp-exec regexp-test regexpp remhash
+     prog prog* prog1 prog2 progn progv psetf psetq push pushnew quote
+     regexp-quote random regexp regexp-exec regexp-test regexpp remhash
      regexp-replace rest return return-from revappend reverse rotatef round
      rplaca rplacd schar second set-timeout setf setq shadow shiftf sin sleep
      some space special speed sqrt standard-object string string-capitalize
