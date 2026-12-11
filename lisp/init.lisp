@@ -39,22 +39,22 @@
      most-positive-fixnum multiple-value-bind multiple-value-call
      multiple-value-list multiple-value-prog1 multiple-value-setq name-char
      nconc nil not notany notevery nreconc nreverse nth nthcdr null endp
-     number-fixed number-string number numberp oddp optimize or otherwise
-     package-name package packagep parse-integer parse-number pi plusp pop
-     prog prog* prog1 prog2 progn progv psetf psetq push pushnew quote
-     regexp-quote random regexp regexp-exec regexp-test regexpp remhash
-     regexp-replace rest return return-from revappend reverse rotatef round
-     rplaca rplacd schar second set-timeout setf setq shadow shiftf sin sleep
-     some space special speed sqrt standard-object string string-capitalize
-     string-downcase string-equal string-greaterp string-lessp
-     string-not-equal string-not-greaterp string-not-lessp string-upcase
-     string/= string< string<= string= string> string>= stringp structure
-     svref sxhash symbol symbol-function symbol-macrolet symbol-name
-     symbol-package symbol-plist symbol-value symbolp t tagbody tan third
-     thread threadp throw type type-of typep unintern unless unsigned-byte
-     unwind-protect upcase use-package values values-list vector vector-pop
-     vector-push vectorp warn when with-output-to-string zerop λ
-     list-all-packages delete-package *features* *read-suppress*
+     number numberp oddp optimize or otherwise package-name package packagep
+     parse-integer parse-number pi plusp pop prog prog* prog1 prog2 progn
+     progv psetf psetq push pushnew quote regexp-quote random regexp
+     regexp-exec regexp-test regexpp remhash regexp-replace rest return
+     return-from revappend reverse rotatef round rplaca rplacd schar second
+     set-timeout setf setq shadow shiftf sin sleep some space special speed
+     sqrt standard-object string string-capitalize string-downcase
+     string-equal string-greaterp string-lessp string-not-equal
+     string-not-greaterp string-not-lessp string-upcase string/= string<
+     string<= string= string> string>= stringp structure svref sxhash symbol
+     symbol-function symbol-macrolet symbol-name symbol-package symbol-plist
+     symbol-value symbolp t tagbody tan third thread threadp throw type
+     type-of typep unintern unless unsigned-byte unwind-protect upcase
+     use-package values values-list vector vector-pop vector-push vectorp warn
+     when with-output-to-string zerop λ list-all-packages delete-package
+     *features* *read-suppress*
 
      stream input-stream output-stream text-input-stream text-output-stream
 
