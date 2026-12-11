@@ -105,9 +105,7 @@ import "../js/primitives.js";
 
     function init() {
         console.time("Boot");
-
         load_fasls(["slip-bundle.fasl"], done);
-
         function done() {
             console.timeEnd("Boot");
             window.MACHINE = LispSymbol.get("*THREAD*", LispPackage.get("YMACS")).value.m;
