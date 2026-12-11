@@ -5,3 +5,5 @@ export class LispPrimitiveError {
         this.message = msg;
     }
 }
+
+export class LispStackOverflowError extends LispPrimitiveError {}

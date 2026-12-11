@@ -40,9 +40,10 @@
 
 (defun ymacs-print-object-to-string (obj)
   (handler-case (print-object-to-string obj)
-    (error (lambda (x)
-             "An error occurred while printing object. Check devtools console."
-             (%:console.dir obj x)))))
+    (error (x)
+      (%:console.dir obj x)
+      (send-ymacs-notify :message ";; Error while printing object. Check devtools console.")
+      (send-ymacs-notify :error (print-object-to-string x)))))
 
 (defmacro define-handler (what (&rest args) &body body)
   (let ((name (intern (strcat "EXEC-" what)))
@@ -51,7 +52,7 @@
        (setf (symbol-function ',name) #',name)
        (setf (gethash ,(symbol-name what) *handlers*)
              (lambda (req-id . ,pass-args)
-               (%:%make-thread
+               (sl-thread:make-thread
                 (lambda ()
                   (%:%catch-all-errors)
                   (block out
@@ -63,7 +64,8 @@
                                   (return-from out x))))
                       (let ((ret (apply #',name ,pass-args)))
                         (send-ymacs-reply req-id ,what ret)
-                        ret))))))))))
+                        ret))))
+                :name "YMACS command"))))))
 
 ;; XXX: this should be obsoleted by the next handler.. remove.
 (define-handler :read (pak str)
@@ -236,10 +238,16 @@
     (ymacs-print-object-to-string (macroexpand-all exp))))
 
 (defglobal *thread*
-  (%:%make-thread
+  (sl-thread:make-thread
    (lambda ()
      (let ((*package* (find-package :sl-user))
            (*readtable* *readtable*))
-       (loop (%receive *handlers*))))))
+       (loop (handler-case (%receive *handlers*)
+               (serious-condition (x)
+                 (send-ymacs-notify :error "Error in main thread. This is probably bad.")
+                 (send-ymacs-notify :error (ymacs-print-object-to-string x)))
+               (warning (x)
+                 (send-ymacs-notify :warning (ymacs-print-object-to-string x)))))))
+   :name "YMACS main thread"))
 
 (push :YMACS *features*)

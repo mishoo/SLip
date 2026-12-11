@@ -1,4 +1,4 @@
-import { LispPrimitiveError } from "./error.js";
+import { LispPrimitiveError, LispStackOverflowError } from "./error.js";
 
 export class Values {
     constructor(vals) {
@@ -48,7 +48,7 @@ export class LispStack {
         if (this.sp < this.maxsize) {
             this.data[this.sp++] = val;
         } else {
-            throw new LispPrimitiveError("Stack overflow");
+            throw new LispStackOverflowError("Stack overflow");
         }
     }
     pop_frame(len) {

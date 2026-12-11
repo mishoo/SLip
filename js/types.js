@@ -7,7 +7,7 @@ import { LispMachine,
          LispRetNoVal,
        } from "./machine.js";
 import { LispCons } from "./list.js";
-import { LispPrimitiveError } from "./error.js";
+import { LispPrimitiveError, LispStackOverflowError } from "./error.js";
 
 export class LispChar {
     static type = "char";
@@ -633,9 +633,19 @@ const start = () => {
             ex = new LispPrimitiveError(String(ex));
         }
         if (ex instanceof LispPrimitiveError) {
-            var pe = LispSymbol.get("PRIMITIVE-ERROR", LispPackage.get("SL"));
             if (process.m.status === STATUS_RUNNING) {
+                let pe = LispSymbol.get("PRIMITIVE-ERROR", LispPackage.get("SL"));
                 if (pe && pe.function) {
+                    if (ex instanceof LispStackOverflowError) {
+                        // XXX: ugly, but we need some more stack space in
+                        // order for _callnext to even work (otherwise it'll
+                        // just throw and some upper handler will get the
+                        // error instead). We'll do it only once.
+                        if (!process._stack_enlarged) {
+                            process.m.stack.maxsize += 128;
+                            process._stack_enlarged = true;
+                        }
+                    }
                     // RETHROW as Lisp error.
                     process.m._callnext(pe.function, ["~A", ex.message]);
                 }
