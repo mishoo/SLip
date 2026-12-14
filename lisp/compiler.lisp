@@ -1976,6 +1976,82 @@
         `(strcat ,@(apply #'append args))
         form)))
 
+(define-compiler-macro list* (&whole form &rest args)
+  (let rec ((args (map1 #'process-macros args))
+            (xs '()))
+    (cond
+      ((and (null (cdr args))
+            (not (car args)))
+       `(list ,@(nreverse xs)))
+      ((and (null (cdr args))
+            (consp (car args))
+            (eq 'list (caar args)))
+       `(list ,@(nreverse xs) ,@(cdar args)))
+      ((null (cdr args))
+       form)
+      (t
+       (rec (cdr args)
+            (cons (car args) xs))))))
+
+(define-compiler-macro list (&whole form &rest args)
+  (cond
+    ((null args)
+     nil)
+    ((null (cdr args))
+     `(cons ,(car args) nil))
+    (t
+     form)))
+
+;; XXX: not sure this one is worth the trouble.
+(define-compiler-macro append (&whole form &rest args)
+  (cond
+    ((null args)
+     nil)
+    ((null (cdr args))
+     (car args))
+    (t
+     (let ((changed nil))
+       (let rec ((args (map1 #'process-macros args))
+                 (xs '()))
+         (cond
+           ((null args)
+            (if changed
+                `(append ,@(nreverse xs))
+                form))
+
+           ;; (append (list ...1) (list ...2) ...3) =>
+           ;;     (append (list ...1 ...2) ...3)
+           ((and (consp (car args))
+                 (eq 'list (caar args))
+                 (consp (cadr args))
+                 (eq 'list (caadr args)))
+            (setq changed t)
+            (rec (cddr args)
+                 (cons `(list ,@(cdar args) ,@(cdadr args))
+                       xs)))
+
+           ;; (append (list ...1) (list* ...2) ...3) =>
+           ;;     (append (list* ...1 ...2) ...3)
+           ((and (consp (car args))
+                 (eq 'list (caar args))
+                 (consp (cadr args))
+                 (eq 'list* (caadr args)))
+            (setq changed t)
+            (rec (cddr args)
+                 (cons `(list* ,@(cdar args) ,@(cdadr args))
+                       xs)))
+
+           ;; unwrap nested calls
+           ((and (consp (car args))
+                 (eq 'append (caar args)))
+            (setq changed t)
+            (rec (append (cdar args) (cdr args))
+                 xs))
+
+           (t
+            (rec (cdr args)
+                 (cons (car args) xs)))))))))
+
 (defun make-compiler-env ()
   ;; :lex should match the runtime lexical environment; both
   ;; variables and functions are stored there, but the compiler

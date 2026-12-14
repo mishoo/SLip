@@ -127,6 +127,7 @@ export const OP = {
     LDB: 103,
     DPB: 104,
     CASE: 105,
+    LIST1: 106,
 };
 
 const OP_LEN = [
@@ -236,6 +237,7 @@ const OP_LEN = [
     2 /* LDB */,
     2 /* DPB */,
     2 /* CASE */,
+    0 /* LIST1 */,
 ];
 
 const OP_REV = Object.keys(OP);
@@ -735,7 +737,7 @@ var optimize = (function(){
           case "NIL":
             if (i+1 < code.length) {
                 if (code[i+1][0] == "CONS") {
-                    code.splice(i, 2, [ "LIST", 1 ]);
+                    code.splice(i, 2, [ "LIST1" ]);
                     return true;
                 }
             }
@@ -2442,6 +2444,11 @@ export var OP_RUN = [
             m.push(cases);
         }
         m.pc = jumptable[idx];
+    },
+
+    /*OP.LIST1*/
+    (m) => {
+        m.push(new LispCons(m.pop(), false));
     },
 
 ];
