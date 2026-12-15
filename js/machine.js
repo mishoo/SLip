@@ -350,6 +350,14 @@ class LispCatch {
     }
 }
 
+const SINGLE_VALUE_OPS = [
+    "LVAR", "LSET", "GVAR", "GSET", "FGVAR", "FGSET", "CONST",
+    "NOT", "FN", "NIL", "T", "CONS", "LIST", "LIST_", "LIST1", "LPOP",
+    "EQ", "GLPOP", "ADD", "SUB", "INC", "DEC", "LT", "LTE", "GT", "GTE",
+    "NUMEQ", "NUMNEQ", "PLUSP", "MINUSP",
+    "BAND", "BIOR", "BXOR", "BASH", "BCNT", "BNOT", "LDB", "DPB",
+];
+
 var optimize = (function(){
     function find_target(code, label) {
         let idx = code.indexOf(label);
@@ -671,7 +679,7 @@ var optimize = (function(){
                     return true;
                 }
                 if ([ "NIL", "T", "CONST", "VALUES", "PRIM", "POP", "CALL", "SELF", "APPLY",
-                      "CONS", "LIST", "LIST_" ].includes(code[i+1][0])
+                      "CONS", "LIST", "LIST1", "LIST_", "NOT" ].includes(code[i+1][0])
                     || /^(?:C[AD]+R)$/.test(code[i+1][0]))
                 {
                     [ code[i], code[i+1] ] = [ code[i+1], code[i] ];
@@ -831,6 +839,24 @@ var optimize = (function(){
                                   code[i+0][2] === code[i+1][2])) {
             code[i][0] = "LSET";
             code.splice(i+1, 1);
+            return true;
+        }
+        if (i+1 < code.length && code[i][0] === "NOT") {
+            if (code[i+1][0] === "TJUMP") {
+                code.splice(i, 2, [ "FJUMP", code[i+1][1] ]);
+                return true;
+            }
+            if (code[i+1][0] === "FJUMP") {
+                code.splice(i, 2, [ "TJUMP", code[i+1][1] ]);
+                return true;
+            }
+        }
+        if (i+1 < code.length &&
+            (code[i+1][0] === "VALUES" &&
+             code[i+1][1] === 1 &&
+             (/^C[AD]{1,4}R$/.test(code[i][0]) ||
+              SINGLE_VALUE_OPS.includes(code[i][0])))) {
+            code.splice(i+1, 1); // drop VALUES 1
             return true;
         }
     }
