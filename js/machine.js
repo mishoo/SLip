@@ -859,6 +859,14 @@ var optimize = (function(){
             code.splice(i+1, 1); // drop VALUES 1
             return true;
         }
+        // unsafe.
+        // if (code[i][0] === "LRET") {
+        //     let tgt = find_target(code, code[i][1]);
+        //     if (tgt && code[tgt][0] === "RET") {
+        //         code.splice(i, 1, [ "RET" ]);
+        //         return true;
+        //     }
+        // }
     }
     return function optimize(code) {
         let pass = 0;
@@ -1801,7 +1809,22 @@ export var OP_RUN = [
         // using m.stack directly, rather than m.pop, since we'd like
         // to keep multiple values around for the caller.
         let retval = m.stack.pop_ret();
-        m.stack.pop().run(m, retval);
+
+        // Normally this would suffice:
+        //
+        //     m.stack.pop_ret().run(m, retval);
+        //
+        // but in some pathological situations (thanks Paul Dietz!),
+        // coupled with some optimizations that we might do, some
+        // values could remain lingering on the stack before the
+        // LispRet object, so let's dig for it. It doesn't seem to hit
+        // performance.
+
+        let ret;
+        do {
+            ret = m.stack.pop_ret();
+        } while (!(ret instanceof LispRet));
+        ret.run(m, retval);
     },
 
     /*OP.CALL*/

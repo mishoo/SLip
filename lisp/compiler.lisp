@@ -2245,6 +2245,8 @@
 
 (defparameter *current-function* nil)
 
+(defparameter *block-exits* nil)
+
 (labels
     ((assert (p msg)
        (if p p (error/wp msg)))
@@ -2625,13 +2627,14 @@
 
      (comp-block (name forms env val? more?)
        (assert (symbolp name) (strcat "BLOCK expects a symbol, got: " name))
-       (let ((body (and (not (find-block name env))
-                        (catch name
-                          (with-env (comp-seq forms env val? more?))))))
-         (or body
-             (let ((label (gensym "block")))
+       (let* ((exit (gensym))
+              (*block-exits* (cons (cons name exit) *block-exits*)))
+         (or (catch exit
+               (with-env (comp-seq forms env val? more?)))
+             (let ((label (gensym "block"))
+                   (*tagbody-dynest* 0))
                (%seq (gen "BLOCK")
-                     (with-extenv (:lex (vector (list name :block label val? more?)))
+                     (with-extenv (:lex (vector (list name :block label exit val? more?)))
                        (comp-seq forms env val? more?))
                      (vector label)
                      (if more?
@@ -2640,16 +2643,25 @@
 
      (comp-return (name value env)
        (assert (symbolp name) (strcat "RETURN-FROM expects a symbol, got: " name))
-       (let* ((block (or (find-block name env)
-                         (throw name nil)))
+       (let* ((exit (cdr (%assq name *block-exits*)))
+              (block (or (find-block name env) (throw exit nil)))
               (data (cddr block))
               (label (pop data))
+              (label-exit (pop data))
               (val? (pop data))
               (more? (pop data)))
+         (unless (eq exit label-exit)
+           ;; we're in a different (nested) block than the one we found; bail out.
+           (throw exit nil))
          (%seq (comp value env val? t)
-               (if val?
-                   (gen "LRET" label (car block))
-                   (gen "LJUMP" label (car block))))))
+               (cond
+                 ((and (zerop (car block))
+                       (zerop *tagbody-dynest*))
+                  (gen "JUMP" label))
+                 (val?
+                  (gen "LRET" label (car block)))
+                 (t
+                  (gen "LJUMP" label (car block)))))))
 
      (comp-tagbody (forms env val? more? &optional no-long-jumps)
        ;; a TAGBODY introduces a single return point in the lexical
