@@ -1744,7 +1744,13 @@
                (rec (macroexpand next))))
          form)))
 
-(defun process-constants (form &key chain (max-chain 10) (reduce-single t) (macroexpand t))
+(defun process-constants (form &key
+                               chain
+                               (max-chain 10)
+                               (reduce-single t)
+                               (macroexpand t)
+                               (null-element nil null-element-p)
+                               (cut-element nil cut-element-p))
   (when (and chain (atom chain))
     (setq chain (list chain)))
   (let ((func (car form))
@@ -1776,15 +1782,22 @@
                  (t
                   form))))
       (multiple-value-bind (constants variables) (extract-constants args)
+        (when (cdr constants)
+          (setq constants (list (apply func constants))
+                changed t))
+        (when (and cut-element-p
+                   (eql (car constants)
+                        (car cut-element)))
+          (return-from process-constants (cadr cut-element)))
         (cond
           ((null variables)
            (apply func constants))
-          ((cdr constants)
-           (maybe-chain (list* (apply func constants) variables) t))
+          ((or (null constants)
+               (and null-element-p
+                    (eql (car constants) null-element)))
+           (maybe-chain variables changed))
           (constants
-           (maybe-chain (list* (car constants) variables) changed))
-          (t
-           (maybe-chain variables changed)))))))
+           (maybe-chain (list* (car constants) variables) changed)))))))
 
 ;; let's define early some compiler macros, so that the compiler itself can
 ;; benefit from them.
@@ -1850,7 +1863,7 @@
   (define-compiler-macro + (&whole form &rest nums)
     (or (and (null (cddr nums))
              (reduce-sum (map1 #'process-macros nums)))
-        (process-constants form :chain '(%:%op ADD))))
+        (process-constants form :chain '(%:%op ADD) :null-element 0)))
 
   (define-compiler-macro - (&whole form &rest nums)
     (or (and (null (cddr nums))
@@ -1858,7 +1871,7 @@
         form)))
 
 (define-compiler-macro * (&whole form)
-  (process-constants form))
+  (process-constants form :null-element 1 :cut-element '(0 0)))
 
 (define-compiler-macro 1+ (value)
   `(%op INC ,(process-macros value)))
