@@ -42,8 +42,10 @@
   (handler-case (print-object-to-string obj)
     (error (x)
       (%:console.dir obj x)
-      (send-ymacs-notify :message ";; Error while printing object. Check devtools console.")
-      (send-ymacs-notify :error (print-object-to-string x)))))
+      (send-ymacs-notify :message ";; The following error occurred while printing object:")
+      (send-ymacs-notify :error (print-object-to-string x))
+      (send-ymacs-notify :message ";; Trying to print via %:%dump below. Also check devtools console.")
+      (%:%dump obj))))
 
 (defmacro define-handler (what (&rest args) &body body)
   (let ((name (intern (strcat "EXEC-" what)))
