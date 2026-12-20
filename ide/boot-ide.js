@@ -105,9 +105,7 @@ import "../js/primitives.js";
 
     function init() {
         console.time("Boot");
-
         load_fasls(["slip-bundle.fasl"], done);
-
         function done() {
             console.timeEnd("Boot");
             window.MACHINE = LispSymbol.get("*THREAD*", LispPackage.get("YMACS")).value.m;
@@ -122,6 +120,22 @@ import "../js/primitives.js";
     }
 
     if (/\?recompile$/.test(window.location)) {
+        document.addEventListener("ymacs-slip-warning", ev => {
+            let div = document.createElement("div");
+            div.className = "error";
+            let txt = document.createTextNode("!WARN: " + ev.message);
+            div.appendChild(txt);
+            document.body.appendChild(div);
+            window.scrollTo(0, Number.MAX_SAFE_INTEGER);
+        });
+        document.addEventListener("ymacs-slip-error", ev => {
+            let div = document.createElement("div");
+            div.className = "error";
+            let txt = document.createTextNode("!ERROR: " + ev.message);
+            div.appendChild(txt);
+            document.body.appendChild(div);
+            window.scrollTo(0, Number.MAX_SAFE_INTEGER);
+        });
         recompile_all();
     } else {
         let m = /\?load=([^&]+)/.exec(window.location);

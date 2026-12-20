@@ -78,17 +78,8 @@
       ((not p) ret)
     (setq ret (op-and ret (car p)))))
 
-(define-compiler-macro logand (&rest integers)
-  (cond
-    ((null integers) -1)
-    ((null (cdr integers)) (car integers))
-    ((and (integerp (car integers))
-          (integerp (cadr integers)))
-     `(logand ,(op-and (car integers) (cadr integers))
-              ,@(cddr integers)))
-    (t
-     `(logand (op-and ,(car integers) ,(cadr integers))
-              ,@(cddr integers)))))
+(define-compiler-macro logand (&whole form)
+  (%:process-constants form :chain 'op-and :cut-element '(0 0)))
 
 (defun logior (&rest integers)
   (do ((ret 0)
@@ -96,17 +87,8 @@
       ((not p) ret)
     (setq ret (op-ior ret (car p)))))
 
-(define-compiler-macro logior (&rest integers)
-  (cond
-    ((null integers) 0)
-    ((null (cdr integers)) (car integers))
-    ((and (integerp (car integers))
-          (integerp (cadr integers)))
-     `(logior ,(op-ior (car integers) (cadr integers))
-              ,@(cddr integers)))
-    (t
-     `(logior (op-ior ,(car integers) ,(cadr integers))
-              ,@(cddr integers)))))
+(define-compiler-macro logior (&whole form)
+  (%:process-constants form :chain 'op-ior :null-element 0))
 
 (defun logxor (&rest integers)
   (do ((ret 0)
@@ -114,18 +96,8 @@
       ((not p) ret)
     (setq ret (op-xor ret (car p)))))
 
-(define-compiler-macro logxor (&rest integers)
-  (let ((len (length integers)))
-    (cond
-      ((null integers) 0)
-      ((null (cdr integers)) (car integers))
-      ((and (integerp (car integers))
-            (integerp (cadr integers)))
-       `(logxor ,(op-xor (car integers) (cadr integers))
-                ,@(cddr integers)))
-      (t
-       `(logxor (op-xor ,(car integers) ,(cadr integers))
-                ,@(cddr integers))))))
+(define-compiler-macro logxor (&whole form)
+  (%:process-constants form :chain 'op-xor :null-element 0))
 
 (defun logtest (integer1 integer2)
   (/= 0 (op-and integer1 integer2)))
@@ -157,14 +129,20 @@
   (op-ash integer count))
 
 (define-compiler-macro ash (integer count)
-  (cond
-    ((and (integerp integer)
-          (integerp count))
-     (op-ash integer count))
-    ((eql count 0)
-     integer)
-    (t
-     `(op-ash ,integer ,count))))
+  (multiple-value-bind (c-integer? c-integer)
+      (%:constant-value (%:process-macros integer))
+    (multiple-value-bind (c-count? c-count)
+        (%:constant-value (%:process-macros count))
+      (cond
+        ((and (integerp c-integer)
+              (integerp c-count))
+         (op-ash c-integer c-count))
+        ((eql c-count 0)
+         integer)
+        ((eql c-integer 0)
+         0)
+        (t
+         `(op-ash ,integer ,count))))))
 
 (defun ldb (bytespec integer)
   (let ((size (byte-size bytespec))

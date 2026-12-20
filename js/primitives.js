@@ -673,15 +673,13 @@ defp("%dump", false, function(m, nargs){
 });
 
 defp("console.log", true, function(m, nargs){
-    var a = [];
-    while (nargs-- > 0) a.unshift(m.pop());
-    console.log(a.map(el => LispMachine.dump(el)).join(" "));
+    var a = m.pop_frame(nargs);
+    console.log(...a.map(el => LispMachine.dump(el)));
     return false;
 });
 
 defp("console.dir", true, function(m, nargs){
-    var a = [];
-    while (nargs-- > 0) a.unshift(m.pop());
+    var a = m.pop_frame(nargs);
     console.log(...a);
     return false;
 });
@@ -1179,7 +1177,7 @@ defp("code-char", false, function(m, nargs){
     return LispChar.fromCode(code);
 });
 
-defp("letterp", false, function(m, nargs){
+defp("alpha-char-p", false, function(m, nargs){
     checknargs(nargs, 1, 1);
     var ch = m.pop();
     checktype(ch, LispChar);

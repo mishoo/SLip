@@ -184,7 +184,7 @@ by STRING-DESIGNATOR being its first argument."
               (digit-char-p ch))
 
             (letter? (ch)
-              (letterp ch))
+              (alpha-char-p ch))
 
             (alnum? (ch)
               (or (digit? ch)

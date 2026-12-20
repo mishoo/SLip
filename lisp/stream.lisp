@@ -23,18 +23,20 @@
    (position :initarg :position :reader stream-error-position)))
 
 (defmethod initialize-instance :after ((e stream-error) &key)
-  (with-slots (stream) e
-    (unless (slot-boundp e 'line)
-      (setf (slot-value e 'line) (%stream-line stream)))
-    (unless (slot-boundp e 'column)
-      (setf (slot-value e 'column) (%stream-col stream)))
-    (unless (slot-boundp e 'position)
-      (setf (slot-value e 'position) (%stream-pos stream)))))
+  (when (slot-boundp e 'stream)
+    (with-slots (stream) e
+      (unless (slot-boundp e 'line)
+        (setf (slot-value e 'line) (%stream-line stream)))
+      (unless (slot-boundp e 'column)
+        (setf (slot-value e 'column) (%stream-col stream)))
+      (unless (slot-boundp e 'position)
+        (setf (slot-value e 'position) (%stream-pos stream))))))
 
-(define-condition reader-error (stream-error simple-condition)
-  ())
+(define-condition reader-error (stream-error simple-condition) ())
 
-(define-condition end-of-file (stream-error simple-condition) ())
+(define-condition end-of-file (stream-error) ())
+
+(define-condition reader-end-of-file (end-of-file reader-error) ())
 
 (defmacro with-input-from-string ((var str) &body body)
   `(let ((,var (%make-text-memory-input-stream ,str)))
@@ -65,7 +67,8 @@
   (declare (ignore recursive-p))
   (check-type input-stream text-input-stream)
   (let ((val (if peek-type
-                 (loop with test = (if (eq t peek-type) #'%:whitespacep
+                 (loop with test = (if peek-type
+                                       #'%:whitespacep
                                        (lambda (ch)
                                          (not (eq ch peek-type))))
                        for ch = (%stream-peek input-stream)
@@ -85,13 +88,11 @@
   (declare (ignore recursive-p))
   (check-type input-stream text-input-stream)
   (let* ((eof nil)
-         (line (with-output-to-string (out)
-                 (loop for ch = (%stream-next input-stream)
-                       unless ch do (progn
-                                      (setf eof t)
-                                      (return nil))
-                       until (eq #\Newline ch)
-                       do (%stream-put out ch)))))
+         (line (loop for ch = (%stream-next input-stream)
+                     until (or (eql #\Newline ch)
+                               (unless ch
+                                 (setf eof t)))
+                     strcat ch)))
     (if (and eof (zerop (length line)))
         (if eof-error-p
             (error 'end-of-file :stream input-stream)
@@ -243,7 +244,7 @@
          (destructuring-bind (subchar) args
            (gethash subchar subchars)))))))
 
-(defun maybe-terminating-char (char non-terminating-p &optional (readtable *readtable*))
+(defun %maybe-terminating-char (char non-terminating-p &optional (readtable *readtable*))
   (let ((terminators (gethash :terminating readtable)))
     (cond
       (non-terminating-p
@@ -258,7 +259,7 @@
     (unless dispatchers
       (setf dispatchers (setf (gethash :dispatchers readtable)
                               (make-hash-table))))
-    (maybe-terminating-char char non-terminating-p readtable)
+    (%maybe-terminating-char char non-terminating-p readtable)
     (setf (gethash char dispatchers)
           (%make-dispatcher char readtable))))
 
@@ -277,7 +278,7 @@
     (when dsp (funcall dsp :get subchar))))
 
 (defun set-macro-character (char reader &optional non-terminating-p (readtable *readtable*))
-  (maybe-terminating-char char non-terminating-p readtable)
+  (%maybe-terminating-char char non-terminating-p readtable)
   (setf (gethash char readtable)
         (lambda (r)
           (funcall reader (funcall r :stream) char))))

@@ -127,6 +127,7 @@ export const OP = {
     LDB: 103,
     DPB: 104,
     CASE: 105,
+    LIST1: 106,
 };
 
 const OP_LEN = [
@@ -236,6 +237,7 @@ const OP_LEN = [
     2 /* LDB */,
     2 /* DPB */,
     2 /* CASE */,
+    0 /* LIST1 */,
 ];
 
 const OP_REV = Object.keys(OP);
@@ -347,6 +349,14 @@ class LispCatch {
         this.ret.run(m, this.addr, retval);
     }
 }
+
+const SINGLE_VALUE_OPS = [
+    "LVAR", "LSET", "GVAR", "GSET", "FGVAR", "FGSET", "CONST",
+    "NOT", "FN", "NIL", "T", "CONS", "LIST", "LIST_", "LIST1", "LPOP",
+    "EQ", "GLPOP", "ADD", "SUB", "INC", "DEC", "LT", "LTE", "GT", "GTE",
+    "NUMEQ", "NUMNEQ", "PLUSP", "MINUSP",
+    "BAND", "BIOR", "BXOR", "BASH", "BCNT", "BNOT", "LDB", "DPB",
+];
 
 var optimize = (function(){
     function find_target(code, label) {
@@ -669,7 +679,7 @@ var optimize = (function(){
                     return true;
                 }
                 if ([ "NIL", "T", "CONST", "VALUES", "PRIM", "POP", "CALL", "SELF", "APPLY",
-                      "CONS", "LIST", "LIST_" ].includes(code[i+1][0])
+                      "CONS", "LIST", "LIST1", "LIST_", "NOT" ].includes(code[i+1][0])
                     || /^(?:C[AD]+R)$/.test(code[i+1][0]))
                 {
                     [ code[i], code[i+1] ] = [ code[i+1], code[i] ];
@@ -735,7 +745,7 @@ var optimize = (function(){
           case "NIL":
             if (i+1 < code.length) {
                 if (code[i+1][0] == "CONS") {
-                    code.splice(i, 2, [ "LIST", 1 ]);
+                    code.splice(i, 2, [ "LIST1" ]);
                     return true;
                 }
             }
@@ -810,17 +820,53 @@ var optimize = (function(){
             code.splice(i+1, 1);
             return true;
         }
-
-        // this seems pointless... but is it?
-        // if (i+1 < code.length && (code[i+0][0] === "LSETPS" &&
-        //                           code[i+1][0] === "LGET" &&
-        //                           code[i+1][1] === code[i+0][1] &&
-        //                           code[i+1][2] === code[i+0][2])) {
-        //     code[i+0][0] = "LSET";
-        //     code.splice(i+1, 1);
-        //     return true;
+        if (i+1 < code.length && (code[i+0][0] === "LSETPS" &&
+                                  code[i+1][0] === "JUMP")) {
+            let idx = find_target(code, code[i+1][1]);
+            if (idx && (code[idx][0] === "LVAR" &&
+                        code[idx][1] === code[i][1] &&
+                        code[idx][2] === code[i][2])) {
+                let nt = new LispSymbol();
+                code[i][0] = "LSET";
+                code[i+1] = [ "JUMP", nt ];
+                code.splice(idx+1, 0, nt);
+                return true;
+            }
+        }
+        if (i+1 < code.length && (code[i+0][0] === "LSETPS" &&
+                                  code[i+1][0] === "LVAR" &&
+                                  code[i+0][1] === code[i+1][1] &&
+                                  code[i+0][2] === code[i+1][2])) {
+            code[i][0] = "LSET";
+            code.splice(i+1, 1);
+            return true;
+        }
+        if (i+1 < code.length && code[i][0] === "NOT") {
+            if (code[i+1][0] === "TJUMP") {
+                code.splice(i, 2, [ "FJUMP", code[i+1][1] ]);
+                return true;
+            }
+            if (code[i+1][0] === "FJUMP") {
+                code.splice(i, 2, [ "TJUMP", code[i+1][1] ]);
+                return true;
+            }
+        }
+        if (i+1 < code.length &&
+            (code[i+1][0] === "VALUES" &&
+             code[i+1][1] === 1 &&
+             (/^C[AD]{1,4}R$/.test(code[i][0]) ||
+              SINGLE_VALUE_OPS.includes(code[i][0])))) {
+            code.splice(i+1, 1); // drop VALUES 1
+            return true;
+        }
+        // unsafe.
+        // if (code[i][0] === "LRET") {
+        //     let tgt = find_target(code, code[i][1]);
+        //     if (tgt && code[tgt][0] === "RET") {
+        //         code.splice(i, 1, [ "RET" ]);
+        //         return true;
+        //     }
         // }
-
     }
     return function optimize(code) {
         let pass = 0;
@@ -1360,15 +1406,20 @@ export function unserialize(code) {
 }
 
 function instructize(code) {
-    for (let i = 0; i < code.length;) {
-        let op = code[i];
-        code[i] = OP_RUN[op];
-        i++;
-        if (op === OP.FN) {
-            instructize(code[i]);
+    //let stats = {};
+    (function doit(code) {
+        for (let i = 0; i < code.length;) {
+            let op = code[i];
+            code[i] = OP_RUN[op];
+            //stats[OP_REV[op]] = (stats[OP_REV[op]] || 0) + 1;
+            i++;
+            if (op === OP.FN) {
+                doit(code[i]);
+            }
+            i += OP_LEN[op];
         }
-        i += OP_LEN[op];
-    }
+    }(code));
+    //console.log(stats);
 }
 
 function find_binding(env, symbol) {
@@ -1758,7 +1809,22 @@ export var OP_RUN = [
         // using m.stack directly, rather than m.pop, since we'd like
         // to keep multiple values around for the caller.
         let retval = m.stack.pop_ret();
-        m.stack.pop().run(m, retval);
+
+        // Normally this would suffice:
+        //
+        //     m.stack.pop_ret().run(m, retval);
+        //
+        // but in some pathological situations (thanks Paul Dietz!),
+        // coupled with some optimizations that we might do, some
+        // values could remain lingering on the stack before the
+        // LispRet object, so let's dig for it. It doesn't seem to hit
+        // performance.
+
+        let ret;
+        do {
+            ret = m.stack.pop_ret();
+        } while (!(ret instanceof LispRet));
+        ret.run(m, retval);
     },
 
     /*OP.CALL*/
@@ -2427,6 +2493,11 @@ export var OP_RUN = [
             m.push(cases);
         }
         m.pc = jumptable[idx];
+    },
+
+    /*OP.LIST1*/
+    (m) => {
+        m.push(new LispCons(m.pop(), false));
     },
 
 ];

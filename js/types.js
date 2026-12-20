@@ -7,7 +7,7 @@ import { LispMachine,
          LispRetNoVal,
        } from "./machine.js";
 import { LispCons } from "./list.js";
-import { LispPrimitiveError } from "./error.js";
+import { LispPrimitiveError, LispStackOverflowError } from "./error.js";
 
 export class LispChar {
     static type = "char";
@@ -36,7 +36,7 @@ export class LispChar {
     static #OBJECTS = new Map();
 
     static fromName(name) {
-        if (name.length == 1) return LispChar.get(name); // hack
+        if ([...name].length == 1) return LispChar.get(name); // hack
         let ch = LispChar.#NAMES_FROM.get(name.toUpperCase());
         return ch ? LispChar.get(ch) : false;
     }
@@ -308,7 +308,6 @@ export class LispPackage {
         return LispPackage.#PACKAGES;
     };
     static delete(pak) {
-        let name = pak.name;
         pak.name = false;
         for (let [ n, p ] of Object.entries(LispPackage.#PACKAGES)) {
             if (p === pak) {
@@ -603,7 +602,14 @@ class Message {
 
 let PID = 0;
 let QUEUE = new LispQueue();
-const HAS_SCHEDULER = typeof globalThis.scheduler?.postTask === "function";
+let schedule;
+if (typeof globalThis.scheduler?.postTask === "function") {
+    schedule = (task) => globalThis.scheduler.postTask(task);
+} else if (typeof globalThis.process?.nextTick === "function") {
+    schedule = (task) => globalThis.process.nextTick(task);
+} else {
+    schedule = (task) => setTimeout(task, 0);
+}
 
 const start = () => {
     let count = 0, startTime = performance.now(), process, cell;
@@ -627,9 +633,19 @@ const start = () => {
             ex = new LispPrimitiveError(String(ex));
         }
         if (ex instanceof LispPrimitiveError) {
-            var pe = LispSymbol.get("PRIMITIVE-ERROR", LispPackage.get("SL"));
             if (process.m.status === STATUS_RUNNING) {
+                let pe = LispSymbol.get("PRIMITIVE-ERROR", LispPackage.get("SL"));
                 if (pe && pe.function) {
+                    if (ex instanceof LispStackOverflowError) {
+                        // XXX: ugly, but we need some more stack space in
+                        // order for _callnext to even work (otherwise it'll
+                        // just throw and some upper handler will get the
+                        // error instead). We'll do it only once.
+                        if (!process._stack_enlarged) {
+                            process.m.stack.maxsize += 128;
+                            process._stack_enlarged = true;
+                        }
+                    }
                     // RETHROW as Lisp error.
                     process.m._callnext(pe.function, ["~A", ex.message]);
                 }
@@ -645,8 +661,7 @@ const start = () => {
             console.log(process);
         }
     }
-    if (HAS_SCHEDULER) scheduler.postTask(start);
-    else setTimeout(start, 0);
+    schedule(start);
 };
 
 export class LispProcess {

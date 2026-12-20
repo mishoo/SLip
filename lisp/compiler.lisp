@@ -107,16 +107,48 @@
              (opt-list first (cadr second) (caddr second)))
             (t
              (list 'cons first second)))))
+      (qq-vector (x)
+        (let ((segments nil)
+              (curr nil)
+              (length (length x)))
+          (let rec ((i 0))
+            (cond
+              ((< i length)
+               (let ((el (svref x i)))
+                 (cond
+                   ((atom el)
+                    (push el curr))
+                   ((eq 'qq-unquote (car el))
+                    (push (cadr el) curr))
+                   ((eq 'qq-splice (car el))
+                    (when curr
+                      (push `(vector ,@(nreverse curr)) segments)
+                      (setq curr nil))
+                    (push `(apply #'vector ,(cadr el)) segments))
+                   (t
+                    (push (qq el) curr)))
+                 (rec (1+ i))))
+              ((and curr segments)
+               `(vector-concat ,@(nreverse segments)
+                               (vector ,@(nreverse curr))))
+              (segments
+               `(vector-concat ,@(nreverse segments)))
+              (curr
+               `(vector ,@(nreverse curr)))
+              (t
+               ;; well, we should never get here, but for completion...
+               #())))))
       (qq (x)
         (cond
           ((or (numberp x)
                (stringp x)
                (regexpp x)
                (characterp x)
-               (vectorp x)
                (hash-table-p x))
            x)
-          ((not (consp x))
+          ((vectorp x)
+           (qq-vector x))
+          ((atom x)
            (if x (list 'quote x)))
           ((eq 'qq-unquote (car x))
            (cadr x))
@@ -181,33 +213,34 @@
   (qq thing))
 
 (defmacro defparameter (name val &optional documentation)
-  (%special! name)
-  (%::maybe-xref-info name 'defparameter)
+  (maybe-xref-info name 'defparameter)
   `(progn
      (%special! ',name)
      (setq ,name ,val)))
 
 (defmacro defvar (name &optional (val nil val-passed-p) documentation)
-  (%special! name)
-  (%::maybe-xref-info name 'defvar)
+  (maybe-xref-info name 'defvar)
   `(progn
      (%special! ',name)
      ,@(when val-passed-p
          `((unless (boundp ',name)
              (setq ,name ,val))))))
 
+(defun warn-if-already-bound-constant (name)
+  (when (and *constant-warnings*
+             (%get-symbol-prop name :constant)
+             (boundp name))
+    (warn (strcat "Resetting constant: " name))))
+
 (defmacro defconstant (name val &optional documentation)
-  (%global! name)
-  (%set-symbol-prop name :constant t)
-  (%::maybe-xref-info name 'defconstant)
+  (maybe-xref-info name 'defconstant)
   `(progn
      (%global! ',name)
      (%set-symbol-prop ',name :constant t)
      (setq ,name ,val)))
 
 (defmacro defglobal (name &optional (val nil val-passed-p))
-  (%global! name)
-  (%::maybe-xref-info name 'defglobal)
+  (maybe-xref-info name 'defglobal)
   `(progn
      (%global! ',name)
      ,@(when val-passed-p
@@ -223,6 +256,7 @@
 (defvar *xref-info* nil)
 (defvar *load-timing* nil)
 (defvar *delay-eval* nil)
+(defvar *constant-warnings* nil)
 
 (defvar *compiler-macros* (make-weak-hash))
 (defvar *compiler-macro-val?* t)
@@ -499,11 +533,11 @@
          (when *current-file*
            (setq *current-pos* (%stream-line input)))
 
-         #-slip/conditions
+         #-SLIP/CONDITIONS
          (error/wp (strcat msg
                            " (" (%stream-line input) ":" (%stream-col input) ")"))
 
-         #+slip/conditions
+         #+SLIP/CONDITIONS
          (error 'sl:reader-error
                 :stream input
                 :format-control "~{~A~} (~D:~D)"
@@ -512,11 +546,11 @@
                                         (%stream-col input))))
 
        (croak-eof (&rest msg)
-         #-slip/conditions
+         #-SLIP/CONDITIONS
          (apply #'croak msg)
 
-         #+slip/conditions
-         (error 'sl:end-of-file
+         #+SLIP/CONDITIONS
+         (error 'sl-stream::reader-end-of-file
                 :stream input
                 :format-control "~{~A~} (~D:~D)"
                 :format-arguments (list msg
@@ -542,8 +576,8 @@
               (setq ch (next))
               (cond
                 ((not ch)
-                 (croak "Unfinished string or regexp started on "
-                        (print-pos start)))
+                 (croak-eof "Unfinished string or regexp started on "
+                            (print-pos start)))
                 (escaped
                  (setq out (strcat out ch)
                        escaped nil)
@@ -567,7 +601,7 @@
          (let ((str (read-escaped #\/ t))
                (mods (read-while
                       (lambda (ch)
-                        (%memq (downcase ch) "gmiyu")))))
+                        (%memq (downcase ch) "dgimsuvy")))))
            (make-regexp str (downcase mods))))
 
        (skip-comment ()
@@ -582,8 +616,8 @@
             $next
               (case (next)
                 ((nil)
-                 (croak "Unfinished multiline comment started on "
-                        (print-pos start)))
+                 (croak-eof "Unfinished multiline comment started on "
+                            (print-pos start)))
                 (#\|
                  (cond
                    ((eql (peek) #\#)
@@ -736,7 +770,15 @@
            (#\/ (read-regexp))
            (#\( (read-vector))
            (#\' (list 'function (read-token)))
-           (#\: (make-symbol (read-symbol-part nil)))
+           (#\: (make-symbol
+                 (multiple-value-bind (name name-has-esc)
+                     (read-symbol-part nil)
+                   (cond
+                     ((and (string= name "")
+                           (not name-has-esc))
+                      (croak "Empty symbol name or reader bug"))
+                     (t
+                      name)))))
            (#\.
             (let ((tok (read-token)))
               (unless *read-suppress*
@@ -838,19 +880,14 @@
            val))
 
        (read-quasiquote ()
-         (skip-ws)
-         (cond
-           ((%memq (peek) "(`',")
-            (let* ((qq (list nil))
-                   (*in-qq* (cons qq *in-qq*))
-                   (val (maybe-set-ref (list nil))))
-              (%rplacd val (list (read-token)))
-              (if (car qq)
-                  (%rplaca val 'quasiquote)
-                  (%rplaca val 'quote))
-              val))
-           (t
-            (list 'quote (read-token)))))
+         (let* ((qq (list nil))
+                (*in-qq* (cons qq *in-qq*))
+                (val (maybe-set-ref (list nil))))
+           (%rplacd val (list (read-token)))
+           (if (car qq)
+               (%rplaca val 'quasiquote)
+               (%rplaca val 'quote))
+           val))
 
        (read-comma ()
          (unless *in-qq* (croak "Comma outside quasiquote"))
@@ -1111,9 +1148,11 @@
 (defmacro return (&optional val)
   `(return-from nil ,val))
 
+(declaim (inline lambda-keyword-p))
 (defun lambda-keyword-p (sym)
   (%memq sym #(&optional &rest &body &key &aux &allow-other-keys)))
 
+(declaim (inline macro-keyword-p))
 (defun macro-keyword-p (sym)
   (%memq sym #(&whole &environment)))
 
@@ -1122,7 +1161,7 @@
             (seen nil))
     (cond
       ((symbolp args))
-      ((not (consp args))
+      ((atom args)
        (error/wp "Bad macro lambda list"))
       ((listp (car args))
        (when (and seen (symbolp (caar args)))
@@ -1278,14 +1317,15 @@
 ;; environment. Can't do proper analysis here, we'd have to call this after
 ;; the body has been transformed to some IR (to be defined) which clearly
 ;; marks references to local vs. free variables.
-(defun inline-call (lambda-list values &optional body)
-  (cond
-    ((symbolp lambda-list)
-     (setq body (%get-symbol-prop lambda-list :lambda-body))
-     (setq lambda-list (%get-symbol-prop lambda-list :lambda-list)))
-    ((eq 'lambda (car lambda-list))
-     (setq body (cddr lambda-list))
-     (setq lambda-list (parse-lambda-list (cadr lambda-list)))))
+(defun inline-call (fname values &optional
+                          (lambda-list nil lambda-list-passed-p)
+                          (body nil body-passed-p))
+  (when fname
+    (unless lambda-list-passed-p
+      (setq lambda-list (%get-symbol-prop fname :lambda-list)))
+    (unless body-passed-p
+      (setq body (%get-symbol-prop fname :lambda-body))))
+
   (let ((required (getf lambda-list :required))
         (optional (getf lambda-list :optional))
         (rest (getf lambda-list :rest))
@@ -1297,59 +1337,68 @@
         (resolved nil)
         (call-aok nil))
 
-    (foreach required
-      (lambda (varname)
-        (unless values
-          (error/wp (strcat "Missing required argument " varname)))
-        (push (list varname (pop values)) parallel)))
+    (labels ((find-key-arg (argname)
+               (let rec ((key key))
+                 (when key
+                   (if (eq argname (caaar key))
+                       (car key)
+                       (rec (cdr key))))))
 
-    (foreach optional
-      (lambda (argdef)
-        (destructuring-bind (varname &optional default suppname) argdef
-          (cond
-            ((null values)
-             (push (list varname default) sequential)
-             (when suppname
-               (push (list suppname nil) sequential)))
-            (t
-             (let ((temp (gensym)))
-               (push (list temp (pop values)) parallel)
-               (push (list varname temp) sequential)
+             (find-key-value (argname)
+               (let rec ((v values))
+                 (when v
+                   (if (eq argname (car v))
+                       (cadr v)
+                       (rec (cddr v))))))
+
+             (want-constant (argname)
+               (multiple-value-bind (const? value) (constant-value argname)
+                 (unless const?
+                   (return-from inline-call 'decline))
+                 value)))
+
+      (foreach required
+        (lambda (varname)
+          (unless values
+            (error/wp (strcat "Missing required argument " varname)))
+          (push (list varname (pop values)) parallel)))
+
+      (foreach optional
+        (lambda (argdef)
+          (destructuring-bind (varname &optional default suppname) argdef
+            (cond
+              ((null values)
+               (multiple-value-bind (const? value) (constant-value default)
+                 (if const?
+                     (push (list varname value) parallel)
+                     (push (list varname default) sequential)))
                (when suppname
-                 (push (list suppname t) sequential))))))))
+                 (push (list suppname nil) parallel)))
+              (t
+               (push (list varname (pop values)) parallel)
+               (when suppname
+                 (push (list suppname t) parallel)))))))
 
-    (when rest
-      (push (list rest `(list ,@values)) parallel))
+      (when rest
+        (cond
+          (sequential
+           ;; if we already have stuff in `sequential', that means there are
+           ;; no more values. `rest' goes there as well, because earlier
+           ;; bindings in `sequential' must not see it.
+           (push (list rest nil) sequential))
+          (t
+           (push (list rest `(list ,@values)) parallel))))
 
-    (when key
-      (labels ((find-key-arg (argname)
-                 (let rec ((key key))
-                   (when key
-                     (if (eq argname (caaar key))
-                         (car key)
-                         (rec (cdr key))))))
-
-               (find-key-value (argname)
-                 (let rec ((v values))
-                   (when v
-                     (if (eq argname (car v))
-                         (cadr v)
-                         (rec (cddr v))))))
-
-               (constant (argname)
-                 (multiple-value-bind (const? value) (constant-value argname)
-                   (if const? value
-                       (return-from inline-call 'decline)))))
-
+      (when key
         (unless (evenp (length values))
           (error/wp "INLINE-CALL: odd number of &key arguments"))
 
-        (setq call-aok (constant (find-key-value :allow-other-keys)))
+        (setq call-aok (want-constant (find-key-value :allow-other-keys)))
 
         (let rec ((v values)
                   (index 1))
           (when v
-            (let* ((argname (constant (car v)))
+            (let* ((argname (want-constant (car v)))
                    (argval (cadr v))
                    (keyarg (find-key-arg argname)))
               (cond
@@ -1391,17 +1440,20 @@
                     sequential)
               (when (caddr keyarg) ;; supplied-p, define as NIL
                 (push (list (caddr keyarg) nil)
-                      sequential)))))))
+                      sequential))))))
 
-    ;; &AUX list is cute too, just dump them all to SEQUENTIAL.
-    (foreach aux
-      (lambda (argdef)
-        (destructuring-bind (varname &optional value) argdef
-          (push (list varname value) sequential))))
+      ;; &AUX list is cute too, just dump them all to SEQUENTIAL.
+      (foreach aux
+        (lambda (argdef)
+          (destructuring-bind (varname &optional value) argdef
+            (push (list varname value) sequential))))
 
-    `(let ,(nreverse parallel)
-       (let* ,(nreverse sequential)
-         ,@body))))
+      `(let ,(nreverse parallel)
+         (let* ,(nreverse sequential)
+           (block ,fname
+             (let ()
+               ;; XXX: declarations won't work.
+               ,@body)))))))
 
 ;;;; This has been implemented as primitive (%:%find-in-env) because it's called
 ;;;; a lot during compilation and it's embarrasingly slow.
@@ -1630,18 +1682,131 @@
 (defmacro defmacro (name lambda-list . body)
   (when (%primitivep name)
     (error/wp (strcat "We shall not DEFMACRO on " name " (primitive function)")))
-  (%::maybe-xref-info name 'defmacro)
+  (maybe-xref-info name 'defmacro)
   (check-not-locked name)
   `(%macro! ',name ,(macro-lambda name lambda-list body)))
+
+(defun constant-value (form)
+  (cond
+    ((or (eq form t)
+         (eq form nil)
+         (numberp form)
+         (stringp form)
+         (keywordp form)
+         (regexpp form)
+         (characterp form)
+         (vectorp form)
+         (functionp form)
+         (%:%std-instance-p form)
+         (%:%structp form))
+     (values t form))
+
+    ((and (consp form)
+          (eq 'quote (car form))
+          (listp (cdr form))
+          (null (cddr form)))
+     (values t (cadr form)))
+
+    ((and (consp form)
+          (eq 'progn (car form))
+          (listp (cdr form))
+          (null (cddr form)))
+     (constant-value (cadr form)))
+
+    ((symbolp form)
+     (cond
+       ((find-var-in-compiler-env form)
+        ;; XXX: support for local constants to be added when we have Smart
+        ;; Compiler™, if ever.
+        nil)
+       ((%:%get-symbol-prop form :constant)
+        (values t (symbol-value form)))))))
+
+(defun extract-constants (list)
+  (let ((const '())
+        (rest '()))
+    (foreach list
+      (lambda (el)
+        (multiple-value-bind (const? value) (constant-value el)
+          (if const?
+              (push value const)
+              (push el rest)))))
+    (values (nreverse const)
+            (nreverse rest))))
+
+(defun process-macros (form)
+  (let rec ((form (macroexpand form)))
+    (aif (and (consp form)
+              (compiler-macro-function (car form)))
+         (let ((next (funcall it form)))
+           (if (eq next form)
+               next
+               (rec (macroexpand next))))
+         form)))
+
+(defun process-constants (form &key
+                               chain
+                               (max-chain 10)
+                               (reduce-single t)
+                               (macroexpand t)
+                               (null-element nil null-element-p)
+                               (cut-element nil cut-element-p))
+  (when (and chain (atom chain))
+    (setq chain (list chain)))
+  (let ((func (car form))
+        (args (cdr form))
+        (changed nil))
+    (when macroexpand
+      (setq args
+            (map1 (lambda (form)
+                    (let ((expanded (process-macros form)))
+                      (unless (eq expanded form)
+                        (setq changed t))
+                      expanded))
+                  args)))
+    (labels ((maybe-chain (things modified?)
+               (cond
+                 ((and chain
+                       (cdr things)
+                       (< (length things) max-chain))
+                  (let rec ((things (cddr things))
+                            (result `(,@chain ,(car things) ,(cadr things))))
+                    (if things
+                        (rec (cdr things)
+                             `(,@chain ,result ,(car things)))
+                        result)))
+                 ((and reduce-single (not (cdr things)))
+                  `(values ,(car things)))
+                 (modified?
+                  `(,func ,@things))
+                 (t
+                  form))))
+      (multiple-value-bind (constants variables) (extract-constants args)
+        (when (cdr constants)
+          (setq constants (list (apply func constants))
+                changed t))
+        (when (and cut-element-p
+                   (eql (car constants)
+                        (car cut-element)))
+          (return-from process-constants (cadr cut-element)))
+        (cond
+          ((null variables)
+           (apply func constants))
+          ((or (null constants)
+               (and null-element-p
+                    (eql (car constants) null-element)))
+           (maybe-chain variables changed))
+          (constants
+           (maybe-chain (list* (car constants) variables) changed)))))))
 
 ;; let's define early some compiler macros, so that the compiler itself can
 ;; benefit from them.
 
 (defmacro define-compiler-macro (name args &body body)
   (multiple-value-bind (setter name) (%:maybe-setter name)
-    (%:maybe-xref-info name (if setter
-                                'compiler-macro-setf
-                                'compiler-macro))
+    (maybe-xref-info name (if setter
+                              'compiler-macro-setf
+                              'compiler-macro))
     (let ((form (if (eq '&whole (car args))
                     (prog1
                         (cadr args)
@@ -1656,16 +1821,7 @@
                   *compiler-macros*))))
 
 (labels
-    ((reduce-form (form)
-       (aif (and (consp form)
-                 (compiler-macro-function (car form)))
-            (let ((exp (funcall it form)))
-              (if (eq exp form)
-                  exp
-                  (reduce-form exp)))
-            form))
-
-     (reduce-sum (nums)
+    ((reduce-sum (nums)
        (cond
          ((not nums) 0)
          ((not (cdr nums)) (car nums))
@@ -1706,61 +1862,64 @@
 
   (define-compiler-macro + (&whole form &rest nums)
     (or (and (null (cddr nums))
-             (reduce-sum (map1 #'reduce-form nums)))
-        form))
+             (reduce-sum (map1 #'process-macros nums)))
+        (process-constants form :chain '(%:%op ADD) :null-element 0)))
 
   (define-compiler-macro - (&whole form &rest nums)
     (or (and (null (cddr nums))
-             (reduce-sub (map1 #'reduce-form nums)))
-        form))
+             (reduce-sub (map1 #'process-macros nums)))
+        form)))
 
-  (define-compiler-macro 1+ (value)
-    `(%op INC ,(reduce-form value)))
+(define-compiler-macro * (&whole form)
+  (process-constants form :null-element 1 :cut-element '(0 0)))
 
-  (define-compiler-macro 1- (value)
-    `(%op DEC ,(reduce-form value)))
+(define-compiler-macro 1+ (value)
+  `(%op INC ,(process-macros value)))
 
-  (define-compiler-macro < (&whole form &rest nums)
-    (cond
-      ((cddr nums) form)
-      ((eq 0 (reduce-form (car nums)))
-       `(%op PLUSP ,(reduce-form (cadr nums))))
-      ((eq 0 (reduce-form (cadr nums)))
-       `(%op MINUSP ,(reduce-form (car nums))))
-      (t
-       `(%op LT ,(reduce-form (car nums)) ,(reduce-form (cadr nums))))))
+(define-compiler-macro 1- (value)
+  `(%op DEC ,(process-macros value)))
 
-  (define-compiler-macro <= (&whole form &rest nums)
-    (if (cddr nums) form
-        `(%op LTE ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+(define-compiler-macro < (&whole form &rest nums)
+  (cond
+    ((cddr nums) form)
+    ((eql 0 (process-macros (car nums)))
+     `(%op PLUSP ,(process-macros (cadr nums))))
+    ((eql 0 (process-macros (cadr nums)))
+     `(%op MINUSP ,(process-macros (car nums))))
+    (t
+     `(%op LT ,(process-macros (car nums)) ,(process-macros (cadr nums))))))
 
-  (define-compiler-macro > (&whole form &rest nums)
-    (cond
-      ((cddr nums) form)
-      ((eq 0 (reduce-form (car nums)))
-       `(%op MINUSP ,(reduce-form (cadr nums))))
-      ((eq 0 (reduce-form (cadr nums)))
-       `(%op PLUSP ,(reduce-form (car nums))))
-      (t
-       `(%op GT ,(reduce-form (car nums)) ,(reduce-form (cadr nums))))))
+(define-compiler-macro <= (&whole form &rest nums)
+  (if (cddr nums) form
+      `(%op LTE ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
-  (define-compiler-macro >= (&whole form &rest nums)
-    (if (cddr nums) form
-        `(%op GTE ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+(define-compiler-macro > (&whole form &rest nums)
+  (cond
+    ((cddr nums) form)
+    ((eql 0 (process-macros (car nums)))
+     `(%op MINUSP ,(process-macros (cadr nums))))
+    ((eql 0 (process-macros (cadr nums)))
+     `(%op PLUSP ,(process-macros (car nums))))
+    (t
+     `(%op GT ,(process-macros (car nums)) ,(process-macros (cadr nums))))))
 
-  (define-compiler-macro = (&whole form &rest nums)
-    (if (cddr nums) form
-        `(%op NUMEQ ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+(define-compiler-macro >= (&whole form &rest nums)
+  (if (cddr nums) form
+      `(%op GTE ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
-  (define-compiler-macro /= (&whole form &rest nums)
-    (if (cddr nums) form
-        `(%op NUMNEQ ,(reduce-form (car nums)) ,(reduce-form (cadr nums)))))
+(define-compiler-macro = (&whole form &rest nums)
+  (if (cddr nums) form
+      `(%op NUMEQ ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
-  (define-compiler-macro plusp (val)
-    `(%op PLUSP ,(reduce-form val)))
+(define-compiler-macro /= (&whole form &rest nums)
+  (if (cddr nums) form
+      `(%op NUMNEQ ,(process-macros (car nums)) ,(process-macros (cadr nums)))))
 
-  (define-compiler-macro minusp (val)
-    `(%op MINUSP ,(reduce-form val))))
+(define-compiler-macro plusp (val)
+  `(%op PLUSP ,(process-macros val)))
+
+(define-compiler-macro minusp (val)
+  `(%op MINUSP ,(process-macros val)))
 
 (defun identity (x) x)
 
@@ -1830,6 +1989,82 @@
         `(strcat ,@(apply #'append args))
         form)))
 
+(define-compiler-macro list* (&whole form &rest args)
+  (let rec ((args (map1 #'process-macros args))
+            (xs '()))
+    (cond
+      ((and (null (cdr args))
+            (not (car args)))
+       `(list ,@(nreverse xs)))
+      ((and (null (cdr args))
+            (consp (car args))
+            (eq 'list (caar args)))
+       `(list ,@(nreverse xs) ,@(cdar args)))
+      ((null (cdr args))
+       form)
+      (t
+       (rec (cdr args)
+            (cons (car args) xs))))))
+
+(define-compiler-macro list (&whole form &rest args)
+  (cond
+    ((null args)
+     nil)
+    ((null (cdr args))
+     `(cons ,(car args) nil))
+    (t
+     form)))
+
+;; XXX: not sure this one is worth the trouble.
+(define-compiler-macro append (&whole form &rest args)
+  (cond
+    ((null args)
+     nil)
+    ((null (cdr args))
+     (car args))
+    (t
+     (let ((changed nil))
+       (let rec ((args (map1 #'process-macros args))
+                 (xs '()))
+         (cond
+           ((null args)
+            (if changed
+                `(append ,@(nreverse xs))
+                form))
+
+           ;; (append (list ...1) (list ...2) ...3) =>
+           ;;     (append (list ...1 ...2) ...3)
+           ((and (consp (car args))
+                 (eq 'list (caar args))
+                 (consp (cadr args))
+                 (eq 'list (caadr args)))
+            (setq changed t)
+            (rec (cddr args)
+                 (cons `(list ,@(cdar args) ,@(cdadr args))
+                       xs)))
+
+           ;; (append (list ...1) (list* ...2) ...3) =>
+           ;;     (append (list* ...1 ...2) ...3)
+           ((and (consp (car args))
+                 (eq 'list (caar args))
+                 (consp (cadr args))
+                 (eq 'list* (caadr args)))
+            (setq changed t)
+            (rec (cddr args)
+                 (cons `(list* ,@(cdar args) ,@(cdadr args))
+                       xs)))
+
+           ;; unwrap nested calls
+           ((and (consp (car args))
+                 (eq 'append (caar args)))
+            (setq changed t)
+            (rec (append (cdar args) (cdr args))
+                 xs))
+
+           (t
+            (rec (cdr args)
+                 (cons (car args) xs)))))))))
+
 (defun make-compiler-env ()
   ;; :lex should match the runtime lexical environment; both
   ;; variables and functions are stored there, but the compiler
@@ -1856,42 +2091,6 @@
 (defmacro with-extenv (forms . body)
   `(let ((env (extenv env ,@forms)))
      (with-env ,@body)))
-
-(defun constant-value (form)
-  (cond
-    ((or (eq form t)
-         (eq form nil)
-         (numberp form)
-         (stringp form)
-         (keywordp form)
-         (regexpp form)
-         (characterp form)
-         (vectorp form)
-         (functionp form)
-         (%:%std-instance-p form)
-         (%:%structp form))
-     (values t form))
-
-    ((and (consp form)
-          (eq 'quote (car form))
-          (listp (cdr form))
-          (null (cddr form)))
-     (values t (cadr form)))
-
-    ((and (consp form)
-          (eq 'progn (car form))
-          (listp (cdr form))
-          (null (cddr form)))
-     (constant-value (cadr form)))
-
-    ((symbolp form)
-     (cond
-       ((find-var-in-compiler-env form)
-        ;; XXX: support for local constants to be added when we have Smart
-        ;; Compiler™, if ever.
-        nil)
-       ((%:%get-symbol-prop form :constant)
-        (values t (symbol-value form)))))))
 
 (defun always-true-p (form)
   (multiple-value-bind (const? val) (constant-value form)
@@ -2059,6 +2258,8 @@
 
 (defparameter *current-function* nil)
 
+(defparameter *block-exits* nil)
+
 (labels
     ((assert (p msg)
        (if p p (error/wp msg)))
@@ -2118,17 +2319,21 @@
                        (when (or (numberp val)
                                  (characterp val)
                                  (symbolp val)
-                                 (stringp val))
+                                 (stringp val)
+                                 (regexpp val))
                          (gen "CONST" val)))))
                   (t
                    (gen "GVAR" (unknown-variable name env)))))))
 
      (gen-set (name env &optional (local (find-var name env)))
-       (if (find-special name env)
-           (gen "GSET" name)
-           (if local
-               (gen "LSET" (car local) (cadr local))
-               (gen "GSET" (unknown-variable name env)))))
+       (cond
+         ((find-special name env)
+          (gen "GSET" name))
+         (local
+          (gen "LSET" (car local) (cadr local)))
+         (t
+          (warn-if-already-bound-constant name)
+          (gen "GSET" (unknown-variable name env)))))
 
      (mklabel ()
        (gensym "L"))
@@ -2435,13 +2640,14 @@
 
      (comp-block (name forms env val? more?)
        (assert (symbolp name) (strcat "BLOCK expects a symbol, got: " name))
-       (let ((body (and (not (find-block name env))
-                        (catch name
-                          (with-env (comp-seq forms env val? more?))))))
-         (or body
-             (let ((label (gensym "block")))
+       (let* ((exit (gensym))
+              (*block-exits* (cons (cons name exit) *block-exits*)))
+         (or (catch exit
+               (with-env (comp-seq forms env val? more?)))
+             (let ((label (gensym "block"))
+                   (*tagbody-dynest* 0))
                (%seq (gen "BLOCK")
-                     (with-extenv (:lex (vector (list name :block label val? more?)))
+                     (with-extenv (:lex (vector (list name :block label exit val? more?)))
                        (comp-seq forms env val? more?))
                      (vector label)
                      (if more?
@@ -2450,16 +2656,25 @@
 
      (comp-return (name value env)
        (assert (symbolp name) (strcat "RETURN-FROM expects a symbol, got: " name))
-       (let* ((block (or (find-block name env)
-                         (throw name nil)))
+       (let* ((exit (cdr (%assq name *block-exits*)))
+              (block (or (find-block name env) (throw exit nil)))
               (data (cddr block))
               (label (pop data))
+              (label-exit (pop data))
               (val? (pop data))
               (more? (pop data)))
+         (unless (eq exit label-exit)
+           ;; we're in a different (nested) block than the one we found; bail out.
+           (throw exit nil))
          (%seq (comp value env val? t)
-               (if val?
-                   (gen "LRET" label (car block))
-                   (gen "LJUMP" label (car block))))))
+               (cond
+                 ((and (zerop (car block))
+                       (zerop *tagbody-dynest*))
+                  (gen "JUMP" label))
+                 (val?
+                  (gen "LRET" label (car block)))
+                 (t
+                  (gen "LJUMP" label (car block)))))))
 
      (comp-tagbody (forms env val? more? &optional no-long-jumps)
        ;; a TAGBODY introduces a single return point in the lexical
@@ -2650,7 +2865,7 @@
                     (let ((lambda-list (%get-symbol-prop f :lambda-list))
                           (body (%get-symbol-prop f :lambda-body)))
                       (when body
-                        (let ((form (inline-call lambda-list args body)))
+                        (let ((form (inline-call f args lambda-list body)))
                           (unless (eq form 'decline)
                             (return-from maybe-inline-global
                               (comp form env val? more?)))))))
@@ -3302,7 +3517,8 @@
 (defun make-fasl-bundle (&optional (output "slip-bundle.fasl"))
   (%gensym-reset)
   (with-undefined-warnings
-    (compile-bundle *core-files* output)))
+    (let ((*features* (cons :slip/final-bundle *features*)))
+      (compile-bundle *core-files* output))))
 
 (defun recompile-everything ()
   (let ((files (list* "lisp/compiler.lisp" ;; compile this one twice.

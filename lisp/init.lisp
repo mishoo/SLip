@@ -32,29 +32,29 @@
      gethash go hash-copy hash-iterator hash-keys hash-table hash-table-p
      hash-values identity if ignore import in-package incf integer integerp
      intern it iterator-next keywordp labels lambda lambda-list-keywords last
-     length let let* letterp list list* listp load locally log macro-function
-     macroexpand macroexpand-1 macrolet make-array make-hash make-list
-     make-package make-regexp make-symbol make-vector makunbound mapc mapcar
-     mapcan maplist max member min minusp mod most-negative-fixnum
+     length let let* alpha-char-p list list* listp load locally log
+     macro-function macroexpand macroexpand-1 macrolet make-array make-hash
+     make-list make-package make-regexp make-symbol make-vector makunbound
+     mapc mapcar mapcan maplist max member min minusp mod most-negative-fixnum
      most-positive-fixnum multiple-value-bind multiple-value-call
      multiple-value-list multiple-value-prog1 multiple-value-setq name-char
      nconc nil not notany notevery nreconc nreverse nth nthcdr null endp
-     number-fixed number-string number numberp oddp optimize or otherwise
-     package-name package packagep parse-integer parse-number pi plusp pop
-     prog prog* prog1 prog2 progn progv psetf psetq push pushnew quasiquote
-     quote regexp-quote random regexp regexp-exec regexp-test regexpp remhash
-     regexp-replace rest return return-from revappend reverse rotatef round
-     rplaca rplacd schar second set-timeout setf setq shadow shiftf sin sleep
-     some space special speed sqrt standard-object string string-capitalize
-     string-downcase string-equal string-greaterp string-lessp
-     string-not-equal string-not-greaterp string-not-lessp string-upcase
-     string/= string< string<= string= string> string>= stringp structure
-     svref sxhash symbol symbol-function symbol-macrolet symbol-name
-     symbol-package symbol-plist symbol-value symbolp t tagbody tan third
-     thread threadp throw type type-of typep unintern unless unsigned-byte
-     unwind-protect upcase use-package values values-list vector vector-pop
-     vector-push vectorp warn when with-output-to-string zerop λ
-     list-all-packages delete-package *features* *read-suppress*
+     number numberp oddp optimize or otherwise package-name package packagep
+     parse-integer parse-number pi plusp pop prog prog* prog1 prog2 progn
+     progv psetf psetq push pushnew quote regexp-quote random regexp
+     regexp-exec regexp-test regexpp remhash regexp-replace rest return
+     return-from revappend reverse rotatef round rplaca rplacd schar second
+     set-timeout setf setq shadow shiftf sin sleep some space special speed
+     sqrt standard-object string string-capitalize string-downcase
+     string-equal string-greaterp string-lessp string-not-equal
+     string-not-greaterp string-not-lessp string-upcase string/= string<
+     string<= string= string> string>= stringp structure svref sxhash symbol
+     symbol-function symbol-macrolet symbol-name symbol-package symbol-plist
+     symbol-value symbolp t tagbody tan third thread threadp throw type
+     type-of typep unintern unless unsigned-byte unwind-protect upcase
+     use-package values values-list vector vector-pop vector-push vectorp warn
+     when with-output-to-string zerop λ list-all-packages delete-package
+     *features* *read-suppress*
 
      stream input-stream output-stream text-input-stream text-output-stream
 
@@ -97,6 +97,8 @@
            (setq nicknames (append nicknames (cdr opt))))
           (:use
            (setq use (append use (cdr opt)))))))
+    (when (keywordp name)
+      (%:maybe-xref-info name 'package))
     `(let ((,pak (make-package ',name ',use ',nicknames)))
        ,@(map1 (lambda (opt)
                  (case (car opt)
@@ -191,7 +193,9 @@
     ((null lists)
      (error "Missing list argument to MAPC"))
     ((null (cdr lists))
-     `(mapc1 ,func ,@lists))
+     (if *compiler-macro-val?*
+         `(mapc1 ,func ,(car lists))
+         `(foreach ,(car lists) ,func)))
     ((null (cddr lists))
      `(mapc2 ,func ,@lists))
     (t

@@ -160,8 +160,8 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
     readCustom() {
         if (this.mode() === this) {
             let s = this._stream, m;
-            if ((m = s.lookingAt(/^#[jxc]?❰/i))) {
-                let hint = m[0][1].toUpperCase();
+            if ((m = s.lookingAt(/^#[0-9]*([jxc]?)❰/i))) {
+                let hint = m[1].toUpperCase();
                 this.pushInParen(m[0], "string-starter");
                 this.pushMode(hint === "X" ? this._html
                               : hint === "J" ? this._js
@@ -207,7 +207,7 @@ class Lang_SLip extends Ymacs_Lang_Lisp {
                 return;
             }
             if (s.lookingAt("❱")) {
-                this.popInParen(/^#[jxc]?❰$/i, 1, "string-stopper");
+                this.popInParen(/^#[0-9]*[jxc]?❰$/i, 1, "string-stopper");
                 this.popMode();
                 return;
             }
@@ -718,8 +718,16 @@ Ymacs_Buffer.newCommands({
                     sl_log(ret);
                     var pak2 = MACHINE().eval_string(false, "%::*PACKAGE*");
                     if (pak1 !== pak2) {
-                        self.cmd("sl_repl_prompt");
-                        sl_log(";; package changed.");
+                        let pos = +self.point();
+                        if (pos == +self.getq("sl_repl_marker")) {
+                            self.cmd("beginning_of_line");
+                            self.setq("sl_repl_marker", null);
+                            self.cmd("delete_region", self.point(), pos);
+                            self.cmd("sl_repl_prompt");
+                        } else {
+                            self.cmd("sl_repl_prompt");
+                            sl_log(";; package changed.");
+                        }
                     }
                 });
             } else if (ret.length === 2) {
