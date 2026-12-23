@@ -160,8 +160,7 @@
               (lev (substr a 1)
                    (substr b 1)))))))
 
-(labels ((symbol-completion (query all)
-           (setf all (mapcar #'string all))
+(labels ((symbol-completion (query all &optional pak)
            (let* ((rx (make-regexp (strcat "^"
                                            (regexp-replace
                                             (regexp-quote (regexp-replace query #/\./g "-"))
@@ -169,11 +168,25 @@
                                             "[^-_./]*[-_./]"))
                                    "i"))
                   (matching (remove-if (lambda (name)
-                                         (not (regexp-test name rx))) all)))
-             (sort matching
-                   (lambda (a b)
-                     (< (lev a query)
-                        (lev b query)))))))
+                                         (not (regexp-test name rx)))
+                                       all
+                                       :key #'symbol-name)))
+             (mapcar
+              #'string
+              (sort matching
+                    (lambda (a b)
+                      (cond
+                        ((and pak
+                              (eq pak (symbol-package a))
+                              (not (eq pak (symbol-package b))))
+                         t)
+                        ((and pak
+                              (not (eq pak (symbol-package a)))
+                              (eq pak (symbol-package b)))
+                         nil)
+                        (t
+                         (< (lev (symbol-name a) query)
+                            (lev (symbol-name b) query))))))))))
 
   (define-handler :list-symbol-completions (query)
     (let (m)
@@ -199,12 +212,13 @@
              (mapcar (lambda (x) (strcat (package-local-name pak) sep x))
                      (symbol-completion query
                                         (as-list
-                                         (%accessible-symbols pak external)))))))
+                                         (%accessible-symbols pak external))
+                                        pak)))))
 
         ;; no colon?
         ((regexp-test query #/[^:]/)
          (symbol-completion query (append (mapcar (lambda (pak)
-                                                    (string (list pak ":")))
+                                                    (make-symbol (string (list pak ":"))))
                                                   (list-all-packages))
                                           (as-list (%accessible-symbols *package* nil)))))
 

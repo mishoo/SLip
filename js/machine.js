@@ -1535,7 +1535,7 @@ export class LispMachine {
                 console.log(this.backtrace());
             }
         }
-        return this.stack.sp > 0 ? this.pop() : false;
+        return this.stack.sp > 0 && !(this.stack.top() instanceof LispRet) ? this.pop() : false;
     }
 
     atomic_call(closure, args) {
