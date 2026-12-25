@@ -51,13 +51,13 @@ import "../js/primitives.js";
 
     function recompile_all() {
         let t1 = performance.now();
+        document.body.innerHTML = "";
+        document.body.style.padding = "2em";
+        document.body.style.whiteSpace = "pre";
+        document.body.style.fontFamily = "monospace";
+        document.body.style.backgroundColor = "white";
+        document.body.style.color = "black";
         load_fasls(["lisp/compiler.fasl"], function () {
-            document.body.innerHTML = "";
-            document.body.style.padding = "2em";
-            document.body.style.whiteSpace = "pre";
-            document.body.style.fontFamily = "monospace";
-            document.body.style.backgroundColor = "white";
-            document.body.style.color = "black";
             document.body.style.transition = "0.36s";
             [
                 LispSymbol.get("*STANDARD-OUTPUT*"),
