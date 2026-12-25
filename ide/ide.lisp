@@ -217,10 +217,12 @@
 
         ;; no colon?
         ((regexp-test query #/[^:]/)
-         (symbol-completion query (append (mapcar (lambda (pak)
-                                                    (make-symbol (string (list pak ":"))))
-                                                  (list-all-packages))
-                                          (as-list (%accessible-symbols *package* nil)))))
+         (symbol-completion query
+                            (append (mapcar (lambda (pak)
+                                              (make-symbol (string (list pak ":"))))
+                                            (list-all-packages))
+                                    (as-list (%accessible-symbols *package* nil)))
+                            *package*))
 
         ;; dunno what to do here, just return empty list
         (t
